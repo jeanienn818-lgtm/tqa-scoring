@@ -150,12 +150,14 @@ td.zero{color:var(--faint)}.mx td.num{min-width:34px}
 .days{display:flex;gap:4px;flex-wrap:wrap}.days label{display:flex;align-items:center;gap:3px;font-size:13px;border:1px solid var(--line);border-radius:6px;padding:4px 8px}
 .rules summary{cursor:pointer;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.rules ol{margin:10px 0 0;padding-left:20px;font-size:13.5px}.rules li{margin:5px 0}
 .dim .why{grid-column:1/-1;display:flex;gap:8px;align-items:center}.dim .why input{flex:1;min-width:0}.dim .why label{font-size:12px;color:var(--muted);white-space:nowrap}
-.why-fields{display:grid;grid-template-columns:110px 12px 110px minmax(220px,1fr);gap:6px;align-items:center;flex:1;min-width:0}
+.why-fields{display:grid;grid-template-columns:110px 12px 110px minmax(220px,1fr) 118px;gap:6px;align-items:center;flex:1;min-width:0}
 .why-fields input[data-when]{width:100%}.why-fields input[data-wi]{width:100%}
+.why-fields select{min-width:0;width:100%}
+.reason-table td{vertical-align:top}.reason-table .reason-text{min-width:230px;max-width:420px;white-space:pre-wrap;overflow-wrap:anywhere}
 .evidence-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin:10px 0 14px;white-space:normal}
 .evidence-group{border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:10px 12px;min-width:0}
 .evidence-group h4{margin:0 0 8px;font-size:14px}.evidence-group ul{margin:0;padding-left:18px}.evidence-group li{margin:0 0 9px;overflow-wrap:anywhere;line-height:1.5}.evidence-group li:last-child{margin-bottom:0}
-@media(max-width:700px){.dim .why{align-items:stretch;flex-direction:column}.why-fields{grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr)}.why-fields input[data-wi]{grid-column:1/-1}}
+@media(max-width:700px){.dim .why{align-items:stretch;flex-direction:column}.why-fields{grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr)}.why-fields input[data-wi],.why-fields select{grid-column:1/-1}}
 .stk{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--sunk)}.stk i{display:block;height:100%}.stk .lo{background:var(--bad)}.stk .mid{background:var(--faint)}.stk .hi{background:var(--good)}
 .linkbtn{border:0;background:none;color:var(--accent);cursor:pointer;font-size:12.5px;padding:0}
 .dim .why.req label{color:var(--bad);font-weight:600}.dim .why.miss input{border-color:var(--bad)}
@@ -183,6 +185,8 @@ td.zero{color:var(--faint)}.mx td.num{min-width:34px}
     <a href="#mine" data-v="mine">我的记录</a>
     <a href="#review" data-v="review" hidden>复评</a>
     <a href="#sync" data-v="sync" hidden>同步问题</a>
+    <a href="#low-reasons" data-v="low-reasons" hidden>低分原因</a>
+    <a href="#high-reasons" data-v="high-reasons" hidden>高分原因</a>
     <a href="#board" data-v="board" hidden>看板</a>
     <a href="#setup" data-v="setup" hidden>设置</a>
   </nav>
@@ -243,7 +247,7 @@ td.zero{color:var(--faint)}.mx td.num{min-width:34px}
           <li>每维 1–10 分，检查项仅作观察线索，按整课证据选最贴近的档位。区间档完全符合取高分、部分符合取低分；9 分仅个别细节可改，10 分全程稳定优秀、灵活适配且无可改之处。证据不足先回看，不凭印象给 1–2 或 10 分。</li>
           <li>同一现象只在最相关的维度扣分，按各维的“只看 / 不在此扣分”判断归属。</li>
         </ol>
-        <p class="hint">平台填写要求：八维打完后，为最低分的 2 个维度、最高分的 1 个维度填写回放时间区间和具体原因；同分按权重概率抽选，已写原因优先保留。反复出现的现象选最能支持判断的一段并说明。需要跟进的问题另记。</p>
+        <p class="hint">平台填写要求：八维打完后，为最低分的 2 个维度、最高分的 1 个维度填写回放时间区间、具体原因及归因；同分按权重概率抽选，已写原因优先保留。反复出现的现象选最能支持判断的一段并说明。需要跟进的问题另记。</p>
       </details>
       <div class="card">
         <h2>课程信息</h2>
@@ -308,6 +312,9 @@ td.zero{color:var(--faint)}.mx td.num{min-width:34px}
     <div id="syncBody"></div>
   </section>
 
+  <section class="view" data-view="low-reasons" hidden><div id="lowReasonsBody"></div></section>
+  <section class="view" data-view="high-reasons" hidden><div id="highReasonsBody"></div></section>
+
   <!-- ============ 看板 ============ -->
   <section class="view" data-view="board" hidden>
     <div class="vhead"><div><h1>看板</h1><p>打分进度、双人一致性、问题汇总和记录，按所选评分标准及日期统计。</p></div><div class="row"><button class="btn" type="button" id="btnRefresh">刷新数据</button><button class="btn primary" type="button" id="btnExportAll">导出全部打分明细 CSV</button></div></div>
@@ -336,7 +343,7 @@ td.zero{color:var(--faint)}.mx td.num{min-width:34px}
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
-<script src="i18n.js?v=20261129"></script>
+<script src="i18n.js?v=20261130-reasons"></script>
 <script src="rubric-v21.js"></script>
-<script src="app.js?v=20261130"></script>
+<script src="app.js?v=20261130-reasons"></script>
 </body></html>

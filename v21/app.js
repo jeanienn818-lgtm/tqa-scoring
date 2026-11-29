@@ -37,7 +37,8 @@ const S = { uid:null, email:'', member:null, isAdmin:false, isOwner:false, myNam
   scores:Array(8).fill(null), editing:null, needName:false, renaming:false, progAxis:'scored', filter:{from:'',to:'',type:'',rev:[],level:'',rubric:RUBRIC}, openRow:null, includeUnfmt:false, authMode:'login',
   isExpert:false, tasks:[], myTasks:[], fromTask:null, cmpOpen:null, cmpData:{}, rvWeek:null,
   trialPeriods:[], trialLabels:{}, trialReady:false, feedbacks:[], boardGroup:'regular', reviewSelected:new Set(),
-  canSync:false, reasons:Array(8).fill(''), reasonEvidence:{}, originalReasonState:null, reasonKeys:reasonTieKeys(), issueRows:[], issuesBy:{}, syncItems:null, syncState:{}, syncCopied:false, openPair:null };
+  canSync:false, reasons:Array(8).fill(''), reasonEvidence:{}, originalReasonState:null, reasonKeys:reasonTieKeys(), issueRows:[], issuesBy:{}, syncItems:null, syncState:{}, syncCopied:false, openPair:null,
+  reasonOverrides:{}, reasonLoadError:'', reasonFilter:{axis:'watched',from:'',to:'',dim:'',score:'',level:'',scorer:'',classId:'',teacher:'',root:'',group:'regular'} };
 
 /* ---------------- data layer (Supabase) ---------------- */
 const CONF = window.TQA_CONFIG || {};
@@ -86,7 +87,9 @@ function makeApi(){
     updateIssue: (id,row) => un(sb.from('issues_v21').update(row).eq('id',id).select().single()),
     deleteIssues: ids => un(sb.from('issues_v21').delete().in('id',ids)),
     syncPending: () => un(sb.rpc('sync_pending_v21')),
-    syncApply: (groups,ignore) => un(sb.rpc('sync_apply_v21',{p_groups:groups,p_ignore:ignore}))
+    syncApply: (groups,ignore) => un(sb.rpc('sync_apply_v21',{p_groups:groups,p_ignore:ignore})),
+    reasonOverrides: () => pageAll(()=>sb.from('reason_root_overrides_v21').select('*').order('score_id')),
+    setReasonRoot: (scoreId,dim,root) => un(sb.rpc('set_reason_root_v21',{p_score:scoreId,p_dim:dim,p_root:root}))
   };
 }
 function fromDb(r){ return { id:r.id, user_id:r.user_id, import_role:r.import_role, source:r.source, date:r.date, type:r.type, level:r.level, lesson:r.lesson,
@@ -107,10 +110,10 @@ function errMsg(e){ if(e&&e.friendly) return e.message; const m=(e&&(e.message||
   return m||'操作失败，请稍后再试'; }
 
 /* ---------------- routing ---------------- */
-const VIEWS=['score','mine','review','sync','board','setup'];
+const VIEWS=['score','mine','review','sync','low-reasons','high-reasons','board','setup'];
 function route(){
   let v=location.hash.slice(1); if(VIEWS.indexOf(v)<0) v='score';
-  if((v==='board'||v==='setup') && !S.isAdmin) v='score';
+  if((v==='board'||v==='setup'||v==='low-reasons'||v==='high-reasons') && !S.isAdmin) v='score';
   if(v==='review' && !S.isAdmin && !S.isExpert) v='score';
   if(v==='sync' && !S.isAdmin && !S.canSync) v='score';
   const signedOut=!S.uid, denied=!!S.uid&&!S.member;
@@ -121,7 +124,7 @@ function route(){
   document.querySelectorAll('[data-view]').forEach(el=>el.hidden=!show||el.dataset.view!==v);
   document.querySelectorAll('.tabs a').forEach(a=>{ if(a.dataset.v===v) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
   if(!show) return;
-  if(v==='mine') renderMine(); if(v==='review') renderReview(); if(v==='sync') loadSync(); if(v==='board') renderBoard(); if(v==='setup') renderSetup();
+  if(v==='mine') renderMine(); if(v==='review') renderReview(); if(v==='sync') loadSync(); if(v==='low-reasons'||v==='high-reasons') renderReasonBoard(v); if(v==='board') renderBoard(); if(v==='setup') renderSetup();
 }
 window.addEventListener('hashchange',route);
 
@@ -139,7 +142,7 @@ function buildDims(){
         <div><h4>检查项</h4><ul>${d.c.map(c=>`<li>${esc(c)}</li>`).join('')}</ul><h4 style="margin-top:8px">只看</h4><p>${esc(d.only)}</p><h4 style="margin-top:8px">不在此扣分</h4><p>${esc(d.notin)}</p></div>
         <div><h4>分档</h4>${d.b.map(([k,t])=>`<div class="band"><b>${esc(k)}</b><span>${esc(t).replace(/\n/g,'<br>')}</span></div>`).join('')}</div>
       </div></details>
-      <div class="why" data-why="${i}" hidden><button type="button" class="linkbtn" data-open="${i}">＋ 写打分原因（选填）</button><label for="why-${i}">打分原因</label><div class="why-fields"><input type="text" data-when="start" data-dim="${i}" inputmode="numeric" placeholder="开始 03:10" aria-label="开始时间" maxlength="8"><span>–</span><input type="text" data-when="end" data-dim="${i}" inputmode="numeric" placeholder="结束 03:25" aria-label="结束时间" maxlength="8"><input type="text" id="why-${i}" data-wi="${i}" maxlength="300" placeholder="老师做了什么、学生如何回应、为何支持此分数"></div></div>`;
+      <div class="why" data-why="${i}" hidden><button type="button" class="linkbtn" data-open="${i}">＋ 写打分原因（选填）</button><label for="why-${i}">打分原因</label><div class="why-fields"><input type="text" data-when="start" data-dim="${i}" inputmode="numeric" placeholder="开始 03:10" aria-label="开始时间" maxlength="8"><span>–</span><input type="text" data-when="end" data-dim="${i}" inputmode="numeric" placeholder="结束 03:25" aria-label="结束时间" maxlength="8"><input type="text" id="why-${i}" data-wi="${i}" maxlength="300" placeholder="老师做了什么、学生如何回应、为何支持此分数"><select data-reason-root="${i}" aria-label="原因归因"><option value="">选择归因</option>${ROOTS.map(root=>`<option value="${root}">${root}</option>`).join('')}</select></div></div>`;
     box.appendChild(el);
   });
   box.addEventListener('click',e=>{ const b=e.target.closest('.scale button'); if(!b) return;
@@ -150,6 +153,8 @@ function buildDims(){
     const i=+(x.dataset.wi??x.dataset.dim); if(x.dataset.wi!=null) S.reasons[i]=x.value;
     else S.reasonEvidence[i]={...(S.reasonEvidence[i]||{}),[x.dataset.when]:x.value};
     x.closest('.why').classList.remove('miss'); });
+  box.addEventListener('change',e=>{ const x=e.target.closest('[data-reason-root]'); if(!x) return;
+    const i=+x.dataset.reasonRoot; S.reasonEvidence[i]={...(S.reasonEvidence[i]||{}),root:x.value}; x.closest('.why').classList.remove('miss'); });
 }
 function paintScores(){
   document.querySelectorAll('.scale button').forEach(b=>b.setAttribute('aria-pressed',String(S.scores[+b.dataset.d]===+b.dataset.v)));
@@ -167,7 +172,8 @@ function paintScores(){
     const showInp=req||!!(S.reasons[i]||'').trim()||w.dataset.open==='1';
     w.querySelector('label').hidden=!showInp; w.querySelector('.why-fields').hidden=!showInp; w.querySelector('[data-open]').hidden=showInp;
     const inp=w.querySelector('[data-wi]'); if(inp.value!==(S.reasons[i]||'')) inp.value=S.reasons[i]||'';
-    ['start','end'].forEach(k=>{ const x=w.querySelector(`[data-when="${k}"]`), val=(S.reasonEvidence[i]||{})[k]||''; if(x.value!==val) x.value=val; }); });
+    ['start','end'].forEach(k=>{ const x=w.querySelector(`[data-when="${k}"]`), val=(S.reasonEvidence[i]||{})[k]||''; if(x.value!==val) x.value=val; });
+    const root=w.querySelector('[data-reason-root]'), val=(S.reasonEvidence[i]||{}).root||''; if(root.value!==val) root.value=val; });
 }
 // 八维打完后固定写 3 条原因；同分时保留已写原因，其余按维度权重抽选。
 function requiredWhy(){
@@ -258,7 +264,13 @@ async function saveForm(e){
       const w=document.querySelector(`[data-why="${i}"]`); w.classList.add('miss'); w.querySelector('[data-when="start"]').focus();
       toast(SHORT[i]+'：请填写有效的回放时间区间（如 03:10–03:25）'); return;
     }
-    if(!legacy) evidence[i]={kind:RQ[i]==='最低分'?'low':RQ[i]==='最高分'?'high':'other',start,end};
+    const root=(S.reasonEvidence[i]||{}).root||'';
+    if(!legacy&&!ROOTS.includes(root)){
+      const w=document.querySelector(`[data-why="${i}"]`); w.classList.add('miss'); w.querySelector('[data-reason-root]').focus();
+      toast(SHORT[i]+'：请选择原因归因；不确定可选“待查”'); return;
+    }
+    if(!legacy) evidence[i]={kind:RQ[i]==='最低分'?'low':RQ[i]==='最高分'?'high':'other',start,end,root};
+    else if(S.reasonEvidence[i]&&Object.keys(S.reasonEvidence[i]).length) evidence[i]=S.reasonEvidence[i];
   }
   readIssueRows();
   const iss=S.issueRows.filter(x=>(x.description||'').trim()||(x.time||'').trim());
@@ -366,13 +378,18 @@ function reasonKind(r,i){
   if(s[i]===sorted[7]&&sorted[7]>sorted[6]) return 'high';
   return 'legacy';
 }
+function activeReasonOverride(r,i){
+  const x=S.reasonOverrides[r.id+':'+i];
+  return x&&x.reason_text===(r.reasons||[])[i]?x:null;
+}
 function reasonCards(records,nameOf){
   const groups={low:[],high:[],legacy:[],other:[]}, issues=[];
   records.forEach(r=>{
     const name=esc(nameOf(r));
     (r.reasons||[]).forEach((reason,i)=>{ if(!reason) return;
       const e=(r.reasonEvidence||{})[i]||{}, range=e.start&&e.end?`${esc(e.start)}–${esc(e.end)}`:'未标时间';
-      groups[reasonKind(r,i)].push(`<li><b data-no-translate>${name}</b> · ${esc(DIMS[i].n)} ${r.s&&r.s[i]!=null?r.s[i]:'—'} ${LANG==='en'?'pts':'分'} · ${range}<br><span data-no-translate>${esc(reason)}</span></li>`);
+      const root=S.isAdmin?(activeReasonOverride(r,i)?.root||e.root):e.root;
+      groups[reasonKind(r,i)].push(`<li><b data-no-translate>${name}</b> · ${esc(DIMS[i].n)} ${r.s&&r.s[i]!=null?r.s[i]:'—'} ${LANG==='en'?'pts':'分'} · ${range}${root?' · '+esc(root):''}<br><span data-no-translate>${esc(reason)}</span></li>`);
     });
     (r.issue_list||S.issuesBy[r.id]||[]).forEach(x=>issues.push(`<li><b data-no-translate>${name}</b> · ${esc(x.time||'未标时间')} · ${esc(x.priority||'')}<br><span data-no-translate>${esc(x.description)}</span></li>`));
     if(r.issues) issues.push(`<li><b data-no-translate>${name}</b> · 原有问题<br><span data-no-translate>${esc(r.issues)}</span></li>`);
@@ -408,6 +425,81 @@ function isTrial(r){
   const at=new Date(r.createdAt).getTime();
   return S.trialPeriods.some(p=>p.user_id===r.user_id && at>=new Date(p.started_at).getTime() &&
     (!p.ended_at || at<new Date(p.ended_at).getTime()));
+}
+/* ---------------- administrator reason dashboards ---------------- */
+function reasonRows(kind){
+  return allRecords().filter(r=>r.rubric===RUBRIC).flatMap(r=>(r.reasons||[]).flatMap((reason,i)=>{
+    if(!reason||reasonKind(r,i)!==kind) return [];
+    const e=(r.reasonEvidence||{})[i]||{}, override=activeReasonOverride(r,i);
+    return [{r,i,reason,e,root:override?.root||e.root||'',overridden:!!override,trial:isTrial(r)}];
+  }));
+}
+function filteredReasonRows(kind){
+  const f=S.reasonFilter;
+  return reasonRows(kind).filter(x=>{
+    const r=x.r, day=f.axis==='scored'?localDay(r.createdAt):r.date;
+    return (!f.from||day>=f.from)&&(!f.to||day<=f.to)&&
+      (!f.dim||x.i===Number(f.dim)-1)&&(!f.score||r.s[x.i]===Number(f.score))&&
+      (!f.level||r.level===f.level)&&(!f.scorer||r.rev===f.scorer)&&
+      (!f.classId||String(r.classId||'').toLowerCase().includes(f.classId.toLowerCase()))&&
+      (!f.teacher||String(r.teacher||'').toLowerCase().includes(f.teacher.toLowerCase()))&&
+      (!f.root||(f.root==='未归因'?!x.root:x.root===f.root))&&
+      (f.group==='all'||(f.group==='trial')===x.trial);
+  }).sort((a,b)=>(b.r.createdAt||b.r.date||'').localeCompare(a.r.createdAt||a.r.date||''));
+}
+function reasonCsv(kind){
+  if(!S.isAdmin||S.reasonLoadError||!S.trialReady) return;
+  const rows=filteredReasonRows(kind), q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const head=LANG==='en'?['Record ID','Reason Type','Dimension','Score','Root Cause','Attribution Source','Scorer','Observation Date','Scoring Date','Recording Interval','Level','Class ID','Lesson ID','Teacher','Record Group','Reason','Recording URL']:
+    ['记录 ID','原因类别','维度','分值','归因','归因来源','打分人','看课日期','打分日期','回放区间','级别','Class ID','Lesson ID','老师','记录范围','原因描述','回放链接'];
+  const vals=x=>{ const r=x.r,e=x.e; return [r.id,kind==='low'?'低分':'高分',DIMS[x.i].n,r.s[x.i],x.root||'未归因',x.overridden?'管理员':'打分人',revName(r.rev),r.date,localDay(r.createdAt),e.start&&e.end?e.start+'–'+e.end:'',r.level,r.classId,r.lesson,r.teacher,x.trial?'试打':'常规',x.reason,r.url]; };
+  const blob=new Blob(['\ufeff'+[head,...rows.map(vals)].map(a=>a.map(q).join(',')).join('\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`TQA_V2.1_${kind==='low'?'低分':'高分'}原因_${today()}.csv`; document.body.appendChild(a); a.click(); setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1000);
+}
+function renderReasonBoard(view){
+  if(!S.isAdmin) return;
+  const kind=view==='low-reasons'?'low':'high', box=$(kind==='low'?'#lowReasonsBody':'#highReasonsBody'),f=S.reasonFilter;
+  const opts=(items,value)=>items.map(([v,label])=>`<option value="${esc(v)}" ${String(value)===String(v)?'selected':''}>${esc(label)}</option>`).join('');
+  const scorers=[...new Set(allRecords().filter(r=>r.rubric===RUBRIC).map(r=>r.rev))].sort((a,b)=>revName(a).localeCompare(revName(b)));
+  const field=(label,key,options)=>`<div class="field"><label>${label}<select data-rf="${key}">${opts(options,f[key])}</select></label></div>`;
+  const intro=LANG==='en' ? `Reasons for each record’s selected ${kind==='low'?'two lowest-score':'highest-score'} dimension${kind==='low'?'s':''}. Attribution uses the Sync Issues categories. Missing historical times and categories are not invented.` : `按记录选中的${kind==='low'?'两个最低分':'一个最高分'}维度汇总；归因与“同步问题”使用相同分类。旧记录不补造时间或类别。`;
+  let h=`<div class="vhead"><div><h1>${kind==='low'?'低分原因':'高分原因'}</h1><p>${intro}</p></div><div class="row"><button class="btn" type="button" data-ract="refresh">刷新</button><button class="btn primary" type="button" data-ract="export">导出当前筛选 CSV</button></div></div>`;
+  h+=`<div class="card"><div class="filters">
+    ${field('日期口径','axis',[['watched','看课日期'],['scored','打分日期']])}
+    <div class="field"><label>开始日期<input type="date" data-rf="from" value="${esc(f.from)}"></label></div>
+    <div class="field"><label>结束日期<input type="date" data-rf="to" value="${esc(f.to)}"></label></div>
+    ${field('维度','dim',[['','全部'],...DIMS.map((d,i)=>[String(i+1),d.n])])}
+    ${field('分值','score',[['','全部'],...[1,2,3,4,5,6,7,8,9,10].map(n=>[String(n),String(n)])])}
+    ${field('级别','level',[['','全部'],...LEVELS.map(v=>[v,v])])}
+    ${field('打分人','scorer',[['','全部'],...scorers.map(v=>[v,revName(v)])])}
+    <div class="field"><label>Class ID<input type="search" data-rf="classId" value="${esc(f.classId)}" placeholder="筛选 Class ID"></label></div>
+    <div class="field"><label>老师<input type="search" data-rf="teacher" value="${esc(f.teacher)}" placeholder="筛选老师"></label></div>
+    ${field('归因','root',[['','全部'],['未归因','未归因'],...ROOTS.map(v=>[v,v])])}
+    ${field('记录范围','group',[['regular','常规打分'],['trial','试打'],['all','全部（含试打）']])}
+  </div></div>`;
+  if(S.reasonLoadError) h+=`<div class="notice">归因更正记录读取失败：${esc(S.reasonLoadError)}。请刷新后再查看或导出。</div>`;
+  else if(!S.trialReady) h+='<div class="notice">试打分类暂未加载；请刷新后再查看或导出。</div>';
+  else {
+    const rows=filteredReasonRows(kind), unconfirmed=allRecords().filter(r=>r.rubric===RUBRIC).reduce((n,r)=>n+(r.reasons||[]).filter((x,i)=>x&&reasonKind(r,i)==='legacy').length,0);
+    const summary=LANG==='en'?`${rows.length} reasons in this view · ${rows.filter(x=>!x.root).length} unattributed${unconfirmed?' · '+unconfirmed+' earlier reasons with unconfirmed categories excluded':''}. Missing historical recording intervals appear as “No time range”.`:
+      `当前 ${rows.length} 条 · 未归因 ${rows.filter(x=>!x.root).length} 条${unconfirmed?' · 原有类别待确认 '+unconfirmed+' 条未进入低分／高分看板':''}。历史缺失的回放时间显示为“未标时间”。`;
+    h+=`<p class="hint">${summary}</p>`;
+    h+=rows.length?`<div class="tbl reason-table"><table><thead><tr><th>看课日期</th><th>打分日期</th><th>维度</th><th>分值</th><th>归因</th><th>打分人</th><th>级别</th><th>Class ID</th><th>老师</th><th>回放区间</th><th>原因描述</th><th>记录范围</th></tr></thead><tbody>${rows.map(x=>{
+      const r=x.r,e=x.e,href=/^https?:\/\//i.test(r.url||'')?r.url:''; return `<tr><td>${esc(r.date)}</td><td>${esc(localDay(r.createdAt)||'—')}</td><td>${esc(DIMS[x.i].n)}</td><td>${esc(r.s[x.i])}</td><td><select data-root-score="${esc(r.id)}" data-root-dim="${x.i}" aria-label="更正归因">${opts([['','未归因'],...ROOTS.map(v=>[v,v]),...(x.overridden?[['__reset__','恢复打分人归因']]:[])],x.root)}</select>${x.overridden?'<small class="hint">管理员已更正</small>':''}</td><td>${esc(revName(r.rev))}</td><td>${esc(r.level)}</td><td class="mono">${esc(r.classId)}</td><td>${esc(r.teacher)}</td><td>${e.start&&e.end?esc(e.start)+'–'+esc(e.end):'未标时间'}</td><td class="reason-text"><span data-no-translate>${esc(x.reason)}</span>${href?`<br><a href="${esc(href)}" target="_blank" rel="noopener">打开回放</a>`:''}</td><td>${x.trial?'试打':'常规'}</td></tr>`;
+    }).join('')}</tbody></table></div>`:'<div class="empty">当前筛选没有原因记录。</div>';
+  }
+  box.innerHTML=h;
+  box.querySelectorAll('[data-rf]').forEach(el=>el.onchange=()=>{ f[el.dataset.rf]=el.value; renderReasonBoard(view); });
+  box.querySelector('[data-ract="refresh"]').onclick=async()=>{ await loadData(); renderReasonBoard(view); toast('已刷新'); };
+  box.querySelector('[data-ract="export"]').onclick=()=>{ if(S.reasonLoadError||!S.trialReady){toast('数据尚未完整加载');return;} reasonCsv(kind); };
+  box.querySelectorAll('[data-root-score]').forEach(el=>el.onchange=async()=>{
+    const score=el.dataset.rootScore,dim=Number(el.dataset.rootDim),root=el.value, record=S.all.find(r=>r.id===score), prior=activeReasonOverride(record,dim)?.root||((record?.reasonEvidence||{})[dim]||{}).root||'';
+    if(!root){ el.value=prior; return; } el.disabled=true;
+    try{ await API.setReasonRoot(score,dim,root==='__reset__'?null:root);
+      if(root==='__reset__') delete S.reasonOverrides[score+':'+dim]; else S.reasonOverrides[score+':'+dim]={root,reason_text:record.reasons[dim]};
+      toast(root==='__reset__'?'已恢复打分人归因':'归因已更正'); renderReasonBoard(view); }
+    catch(err){ el.value=prior; toast(errMsg(err)); el.disabled=false; }
+  });
 }
 function isManualPair(p){ return S.tasks.some(t=>t.score_id===p.n.id&&t.created_by==='admin'&&t.status!=='cancelled'); }
 
@@ -1032,6 +1124,7 @@ async function afterLogin(session){
   S.isExpert=S.member.compare_role==='expert'; S.canSync=!!(S.isAdmin||S.member.can_sync);
   document.querySelector('.tabs a[data-v="sync"]').hidden=!S.canSync;
   document.querySelectorAll('.tabs a[data-v="board"],.tabs a[data-v="setup"]').forEach(a=>a.hidden=!S.isAdmin);
+  document.querySelectorAll('.tabs a[data-v="low-reasons"],.tabs a[data-v="high-reasons"]').forEach(a=>a.hidden=!S.isAdmin);
   document.querySelector('.tabs a[data-v="review"]').hidden=!(S.isAdmin||S.isExpert);
   try{ S.cfg=Object.assign(JSON.parse(JSON.stringify(DEFAULT_CFG)),(await API.config())||{}); }catch(_){}
   fillTeachers($('#f-teacher'),(S.cfg.teachers||[])[0]||'');
@@ -1050,10 +1143,15 @@ async function loadData(){
   S.trialReady=trial.status==='fulfilled'&&labels.status==='fulfilled';
   if(!S.trialReady) toast('试打分类读取失败；请稍后刷新');
   if(feedback.status==='fulfilled') S.feedbacks=feedback.value||[];
+  if(S.isAdmin){
+    try{ const roots=await API.reasonOverrides(); S.reasonOverrides=Object.fromEntries((roots||[]).map(x=>[x.score_id+':'+x.dim_index,x])); S.reasonLoadError=''; }
+    catch(e){ S.reasonLoadError=errMsg(e); }
+  }
   await loadTasks();
 }
-function clearState(){ Object.assign(S,{canSync:false,issuesBy:{},syncItems:null,syncState:{},openRow:null,openPair:null,uid:null,email:'',member:null,isAdmin:false,isOwner:false,isExpert:false,myName:'',mine:[],all:[],members:[],trialPeriods:[],trialLabels:{},trialReady:false,feedbacks:[],needName:false,renaming:false,editing:null,tasks:[],myTasks:[],fromTask:null,cmpOpen:null,cmpData:{}});
-  document.querySelector('.tabs a[data-v="review"]').hidden=true; document.querySelector('.tabs a[data-v="sync"]').hidden=true; }
+function clearState(){ Object.assign(S,{canSync:false,issuesBy:{},syncItems:null,syncState:{},openRow:null,openPair:null,uid:null,email:'',member:null,isAdmin:false,isOwner:false,isExpert:false,myName:'',mine:[],all:[],members:[],trialPeriods:[],trialLabels:{},trialReady:false,feedbacks:[],reasonOverrides:{},reasonLoadError:'',needName:false,renaming:false,editing:null,tasks:[],myTasks:[],fromTask:null,cmpOpen:null,cmpData:{}});
+  document.querySelector('.tabs a[data-v="review"]').hidden=true; document.querySelector('.tabs a[data-v="sync"]').hidden=true;
+  document.querySelectorAll('.tabs a[data-v="low-reasons"],.tabs a[data-v="high-reasons"],.tabs a[data-v="board"],.tabs a[data-v="setup"]').forEach(a=>a.hidden=true); }
 async function logout(){ try{ await API.signOut(); }catch(_){} clearState(); resetForm(false); paintWho(); location.hash='score'; route(); }
 async function boot(){
   window.TQA_I18N?.start(V21.rules);
