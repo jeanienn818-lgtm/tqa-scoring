@@ -372,12 +372,12 @@ function reasonCards(records,nameOf){
     const name=esc(nameOf(r));
     (r.reasons||[]).forEach((reason,i)=>{ if(!reason) return;
       const e=(r.reasonEvidence||{})[i]||{}, range=e.start&&e.end?`${esc(e.start)}–${esc(e.end)}`:'未标时间';
-      groups[reasonKind(r,i)].push(`<li><b data-no-translate>${name}</b> · ${esc(DIMS[i].n)} ${r.s&&r.s[i]!=null?r.s[i]:'—'} 分 · ${range}<br><span data-no-translate>${esc(reason)}</span></li>`);
+      groups[reasonKind(r,i)].push(`<li><b data-no-translate>${name}</b> · ${esc(DIMS[i].n)} ${r.s&&r.s[i]!=null?r.s[i]:'—'} ${LANG==='en'?'pts':'分'} · ${range}<br><span data-no-translate>${esc(reason)}</span></li>`);
     });
     (r.issue_list||S.issuesBy[r.id]||[]).forEach(x=>issues.push(`<li><b data-no-translate>${name}</b> · ${esc(x.time||'未标时间')} · ${esc(x.priority||'')}<br><span data-no-translate>${esc(x.description)}</span></li>`));
     if(r.issues) issues.push(`<li><b data-no-translate>${name}</b> · 原有问题<br><span data-no-translate>${esc(r.issues)}</span></li>`);
   });
-  const section=(title,items)=>`<section class="evidence-group"><h4>${title}（${items.length}）</h4>${items.length?`<ul>${items.join('')}</ul>`:'<p class="hint">—</p>'}</section>`;
+  const section=(title,items)=>`<section class="evidence-group"><h4>${title} (${items.length})</h4>${items.length?`<ul>${items.join('')}</ul>`:'<p class="hint">—</p>'}</section>`;
   return `<div class="evidence-grid">${section('低分原因',groups.low)}${section('高分原因',groups.high)}${groups.legacy.length?section('原有原因（类别待确认）',groups.legacy):''}${groups.other.length?section('其他维度原因',groups.other):''}${section('问题记录',issues)}</div>`;
 }
 function feedbackPanel(scoreId, updatedAt, canWrite){
