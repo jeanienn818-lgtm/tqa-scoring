@@ -276,6 +276,7 @@
     ['请填写有效的回放时间区间（如 03:10–03:25）','Enter a valid recording interval (e.g. 03:10–03:25)'],
     ['低分原因','Low-score Reasons'], ['高分原因','High-score Reasons'],
     ['原因归因','Reason Attribution'], ['选择归因','Select attribution'], ['归因','Attribution'], ['未归因','Unattributed'],
+    ['维度','Dimension'], ['更正归因','Correct attribution'], ['常规','Regular'],
     ['归因来源','Attribution Source'], ['管理员已更正','Corrected by administrator'],
     ['恢复打分人归因','Restore scorer attribution'], ['已恢复打分人归因','Scorer attribution restored'],
     ['日期口径','Date Basis'], ['分值','Score'], ['回放区间','Recording Interval'], ['原因描述','Reason'],
