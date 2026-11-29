@@ -37,7 +37,7 @@ const S = { uid:null, email:'', member:null, isAdmin:false, isOwner:false, myNam
   scores:Array(8).fill(null), editing:null, needName:false, renaming:false, progAxis:'scored', filter:{from:'',to:'',type:'',rev:[],level:'',rubric:RUBRIC}, openRow:null, includeUnfmt:false, authMode:'login',
   isExpert:false, tasks:[], myTasks:[], fromTask:null, cmpOpen:null, cmpData:{}, rvWeek:null,
   trialPeriods:[], trialLabels:{}, trialReady:false, feedbacks:[], boardGroup:'regular', reviewSelected:new Set(),
-  canSync:false, reasons:Array(8).fill(''), reasonKeys:reasonTieKeys(), issueRows:[], issuesBy:{}, syncItems:null, syncState:{}, syncCopied:false, openPair:null };
+  canSync:false, reasons:Array(8).fill(''), reasonEvidence:{}, originalReasonState:null, reasonKeys:reasonTieKeys(), issueRows:[], issuesBy:{}, syncItems:null, syncState:{}, syncCopied:false, openPair:null };
 
 /* ---------------- data layer (Supabase) ---------------- */
 const CONF = window.TQA_CONFIG || {};
@@ -94,6 +94,7 @@ function fromDb(r){ return { id:r.id, user_id:r.user_id, import_role:r.import_ro
   camera:r.camera, url:r.url, s:r.s?r.s.map(Number):Array(8).fill(null), archived:!r.s,
   total:r.total==null?null:Number(r.total), hl:r.hl, issues:r.issues, sugg:r.sugg, rubric:r.rubric||null,
   reasons:Array.isArray(r.reasons)?r.reasons.slice(0,8).concat(Array(8).fill(null)).slice(0,8):Array(8).fill(null),
+  reasonEvidence:r.reason_evidence&&typeof r.reason_evidence==='object'?r.reason_evidence:{},
   createdAt:r.source==='首批导入'?null:r.created_at, updatedAt:r.updated_at }; }
 function errMsg(e){ if(e&&e.friendly) return e.message; const m=(e&&(e.message||e.error_description))||'';
   if(/Invalid login/i.test(m)) return '邮箱或密码不对';
@@ -138,14 +139,17 @@ function buildDims(){
         <div><h4>检查项</h4><ul>${d.c.map(c=>`<li>${esc(c)}</li>`).join('')}</ul><h4 style="margin-top:8px">只看</h4><p>${esc(d.only)}</p><h4 style="margin-top:8px">不在此扣分</h4><p>${esc(d.notin)}</p></div>
         <div><h4>分档</h4>${d.b.map(([k,t])=>`<div class="band"><b>${esc(k)}</b><span>${esc(t).replace(/\n/g,'<br>')}</span></div>`).join('')}</div>
       </div></details>
-      <div class="why" data-why="${i}" hidden><button type="button" class="linkbtn" data-open="${i}">＋ 写打分原因（选填）</button><label for="why-${i}">打分原因</label><input type="text" id="why-${i}" data-wi="${i}" maxlength="300" placeholder="时间点 + 老师的具体行为，如：03:10 学生读错 bread，老师只说 good try 没有示范"></div>`;
+      <div class="why" data-why="${i}" hidden><button type="button" class="linkbtn" data-open="${i}">＋ 写打分原因（选填）</button><label for="why-${i}">打分原因</label><div class="why-fields"><input type="text" data-when="start" data-dim="${i}" inputmode="numeric" placeholder="开始 03:10" aria-label="开始时间" maxlength="8"><span>–</span><input type="text" data-when="end" data-dim="${i}" inputmode="numeric" placeholder="结束 03:25" aria-label="结束时间" maxlength="8"><input type="text" id="why-${i}" data-wi="${i}" maxlength="300" placeholder="老师做了什么、学生如何回应、为何支持此分数"></div></div>`;
     box.appendChild(el);
   });
   box.addEventListener('click',e=>{ const b=e.target.closest('.scale button'); if(!b) return;
     const i=+b.dataset.d, v=+b.dataset.v; S.scores[i]=(S.scores[i]===v)?null:v; paintScores(); });
   box.addEventListener('click',e=>{ const o=e.target.closest('[data-open]'); if(!o) return; const w=o.closest('.why'); w.dataset.open='1'; paintScores(); w.querySelector('input').focus(); });
   box.addEventListener('change',e=>{ if(e.target.closest('[data-wi]')) paintScores(); });
-  box.addEventListener('input',e=>{ const x=e.target.closest('[data-wi]'); if(!x) return; S.reasons[+x.dataset.wi]=x.value; x.closest('.why').classList.remove('miss'); });
+  box.addEventListener('input',e=>{ const x=e.target.closest('[data-wi],[data-when]'); if(!x) return;
+    const i=+(x.dataset.wi??x.dataset.dim); if(x.dataset.wi!=null) S.reasons[i]=x.value;
+    else S.reasonEvidence[i]={...(S.reasonEvidence[i]||{}),[x.dataset.when]:x.value};
+    x.closest('.why').classList.remove('miss'); });
 }
 function paintScores(){
   document.querySelectorAll('.scale button').forEach(b=>b.setAttribute('aria-pressed',String(S.scores[+b.dataset.d]===+b.dataset.v)));
@@ -161,20 +165,31 @@ function paintScores(){
     w.hidden=v==null; const req=RQ[i]; w.classList.toggle('req',!!req);
     w.querySelector('label').textContent=req?`打分原因（必填 · ${req}）`:'打分原因（选填）';
     const showInp=req||!!(S.reasons[i]||'').trim()||w.dataset.open==='1';
-    w.querySelector('label').hidden=!showInp; w.querySelector('input').hidden=!showInp; w.querySelector('[data-open]').hidden=showInp;
-    const inp=w.querySelector('input'); if(inp.value!==(S.reasons[i]||'')) inp.value=S.reasons[i]||''; });
+    w.querySelector('label').hidden=!showInp; w.querySelector('.why-fields').hidden=!showInp; w.querySelector('[data-open]').hidden=showInp;
+    const inp=w.querySelector('[data-wi]'); if(inp.value!==(S.reasons[i]||'')) inp.value=S.reasons[i]||'';
+    ['start','end'].forEach(k=>{ const x=w.querySelector(`[data-when="${k}"]`), val=(S.reasonEvidence[i]||{})[k]||''; if(x.value!==val) x.value=val; }); });
 }
 // 八维打完后固定写 3 条原因；同分时保留已写原因，其余按维度权重抽选。
 function requiredWhy(){
   const has=i=>!!(S.reasons[i]||'').trim();
   const idx=S.scores.map((v,i)=>v==null?null:i).filter(i=>i!=null);
   const out={}; if(idx.length<8) return out;
-  const tied=(a,b)=>(has(b)-has(a))||S.reasonKeys[a]-S.reasonKeys[b];
-  const low=idx.slice().sort((a,b)=>S.scores[a]-S.scores[b]||tied(a,b)).slice(0,2);
+  const tied=(kind,a,b)=>((S.reasonEvidence[b]||{}).kind===kind)-((S.reasonEvidence[a]||{}).kind===kind)||(has(b)-has(a))||S.reasonKeys[a]-S.reasonKeys[b];
+  const low=idx.slice().sort((a,b)=>S.scores[a]-S.scores[b]||tied('low',a,b)).slice(0,2);
   low.forEach(i=>out[i]='最低分');
-  const hi=idx.filter(i=>low.indexOf(i)<0).sort((a,b)=>S.scores[b]-S.scores[a]||tied(a,b))[0];
+  const hi=idx.filter(i=>low.indexOf(i)<0).sort((a,b)=>S.scores[b]-S.scores[a]||tied('high',a,b))[0];
   if(hi!=null) out[hi]='最高分';
   return out;
+}
+function videoSeconds(value){
+  if(!/^(?:\d{1,2}:)?\d{1,2}:[0-5]\d$/.test(value)) return null;
+  const parts=value.split(':').map(Number);
+  if(parts.length===3&&parts[1]>=60) return null;
+  return parts.reduce((n,p)=>n*60+p,0);
+}
+function validVideoRange(start,end){
+  const a=videoSeconds(start), b=videoSeconds(end);
+  return a!=null&&b!=null&&b>a;
 }
 function fillTeachers(sel, cur){
   const list=(S.cfg.teachers||[]).slice(); if(cur&&list.indexOf(cur)<0) list.push(cur);
@@ -191,7 +206,7 @@ function resetForm(keepCourse){
   if(!keepCourse){ ['f-lesson','f-class','f-country','f-url','f-completion-date','f-version'].forEach(id=>$('#'+id).value=''); $('#f-date').value=today(); }
   syncCompletionDate();
   ['f-issues','f-sugg'].forEach(id=>$('#'+id).value=''); $('#legacyBox').hidden=true;
-  S.reasons=Array(8).fill(''); S.issueRows=[]; renderIssueRows();
+  S.reasons=Array(8).fill(''); S.reasonEvidence={}; S.originalReasonState=null; S.issueRows=[]; renderIssueRows();
   document.querySelectorAll('.why').forEach(w=>{ w.classList.remove('miss'); delete w.dataset.open; });
   $('#formTitle').textContent='新建打分'; $('#btnCancelEdit').hidden=true; $('#btnSave').textContent='保存记录'; $('#dupHint').hidden=true;
   paintScores();
@@ -205,6 +220,8 @@ function loadIntoForm(r){
   $('#f-version').value=r.courseVersion||''; syncCompletionDate(); $('#f-cam').value=r.camera||'开'; $('#f-url').value=r.url||'';
   $('#f-issues').value=r.issues||''; $('#legacyBox').hidden=!r.issues; $('#f-sugg').value=r.sugg||'';
   S.reasons=(r.reasons||[]).map(x=>x||''); while(S.reasons.length<8) S.reasons.push('');
+  S.reasonEvidence=JSON.parse(JSON.stringify(r.reasonEvidence||{}));
+  S.originalReasonState={reasons:S.reasons.slice(),scores:(r.s||[]).slice()};
   S.issueRows=(S.issuesBy[r.id]||[]).map(x=>({id:x.id,time:x.time||'',description:x.description||'',root:x.root,priority:x.priority,status:x.status}));
   renderIssueRows();
   S.scores=(r.s||[]).slice(0,8).map(v=>typeof v==='number'?v:null); while(S.scores.length<8) S.scores.push(null);
@@ -229,8 +246,20 @@ async function saveForm(e){
   paintScores(); const RQ=requiredWhy();
   const noWhy=Object.keys(RQ).map(Number).filter(i=>!(S.reasons[i]||'').trim());
   if(noWhy.length){ noWhy.forEach(i=>document.querySelector(`[data-why="${i}"]`).classList.add('miss'));
-    document.querySelector(`[data-why="${noWhy[0]}"] input`).focus();
+    document.querySelector(`[data-why="${noWhy[0]}"] [data-wi]`).focus();
     toast('每节课要写 3 条打分原因（最低 2 个 + 最高 1 个维度），还差：'+noWhy.map(i=>SHORT[i]).join('、')); return; }
+  const evidence={};
+  for(let i=0;i<8;i++){
+    const reason=(S.reasons[i]||'').trim(); if(!reason) continue;
+    const old=S.originalReasonState;
+    const legacy=!!(S.editing&&old&&reason===(old.reasons[i]||'').trim()&&S.scores[i]===old.scores[i]&&!(S.reasonEvidence[i]||{}).start&&!(S.reasonEvidence[i]||{}).end);
+    const start=(S.reasonEvidence[i]||{}).start?.trim()||'', end=(S.reasonEvidence[i]||{}).end?.trim()||'';
+    if(!legacy&&(!validVideoRange(start,end))){
+      const w=document.querySelector(`[data-why="${i}"]`); w.classList.add('miss'); w.querySelector('[data-when="start"]').focus();
+      toast(SHORT[i]+'：请填写有效的回放时间区间（如 03:10–03:25）'); return;
+    }
+    if(!legacy) evidence[i]={kind:RQ[i]==='最低分'?'low':RQ[i]==='最高分'?'high':'other',start,end};
+  }
   readIssueRows();
   const iss=S.issueRows.filter(x=>(x.description||'').trim()||(x.time||'').trim());
   if(iss.some(x=>!(x.description||'').trim())){ toast('有问题只填了时间点，请补上问题描述或删掉这一行'); return; }
@@ -240,7 +269,7 @@ async function saveForm(e){
     completion_date:$('#f-done').value==='完课'?$('#f-completion-date').value:null,course_version:$('#f-version').value.trim()||null,
     camera:$('#f-cam').value,url:$('#f-url').value.trim(),
     s:S.scores.slice(),total:weighted(S.scores),issues:$('#f-issues').value.replace(/\s+$/,'')||null,sugg:$('#f-sugg').value.trim(),
-    reasons:S.reasons.map(x=>(x||'').trim()||null),rubric:RUBRIC};
+    reasons:S.reasons.map(x=>(x||'').trim()||null),reason_evidence:evidence,rubric:RUBRIC};
   const btn=$('#btnSave'); btn.disabled=true;
   try{
     let saved;
@@ -302,7 +331,7 @@ function renderMine(){
     rows.map(r=>`<tr class="click" data-id="${esc(r.id)}"><td class="mono">${esc(r.date)}</td><td class="mono">${esc(r.completionDate||'—')}</td><td>${esc(r.courseVersion||'—')}</td><td>${esc(rubricLabel(r.rubric))}</td><td>${r.rubric!==RUBRIC?'—':isTrial(r)?'<span class="pill neu">试打</span>':'常规打分'}</td><td>${esc(r.type)}</td><td>${esc(r.level)}</td><td class="mono">${esc(r.lesson)}</td><td class="mono">${esc(r.classId)}</td><td>${esc(r.teacher)}</td>${
       (r.s||[]).map(v=>`<td class="num${v!=null&&v<6?' low':''}">${v==null?'—':v}</td>`).join('')}<td class="num${r.total!=null&&r.total<60?' low':''}">${r.archived?'<span class="pill neu">仅留档</span>':`<b>${f1(r.total)}</b>`}</td><td class="num">${issueCount(r)}</td>
       <td class="row" style="flex-wrap:nowrap">${r.rubric===RUBRIC?'<button class="btn sm" data-act="edit" type="button">编辑</button><button class="btn sm danger" data-act="del" type="button">删除</button>':'<span class="hint">历史评分仅供查看</span>'}</td></tr>
-      ${S.openRow===r.id?`<tr class="detail"><td colspan="21">${detailText(r)}${feedbackPanel(r.id,r.updatedAt,false)}</td></tr>`:''}`).join('')}</tbody></table></div>`;
+      ${S.openRow===r.id?`<tr class="detail"><td colspan="21"><h3>Class ${esc(r.classId)} · 评分依据</h3>${reasonCards([r],()=>S.myName||(LANG==='en'?'Me':'我'))}${detailText(r,false)}${feedbackPanel(r.id,r.updatedAt,false)}</td></tr>`:''}`).join('')}</tbody></table></div>`;
   box.onclick=async e=>{
     const tr=e.target.closest('tr[data-id]'); if(!tr) return; const r=S.mine.find(x=>x.id===tr.dataset.id); if(!r) return;
     const act=e.target.closest('button')&&e.target.closest('button').dataset.act;
@@ -315,16 +344,41 @@ function renderMine(){
 }
 function countLines(t){ return (t||'').split('\n').filter(x=>x.trim()).length; }
 function issueCount(r){ return (S.issuesBy[r.id]||[]).length+countLines(r.issues); }
-function detailText(r){
+function detailText(r,includeEvidence=true){
   const why=(r.reasons||[]).map((x,i)=>x?`${SHORT[i]} ${r.s&&r.s[i]!=null?r.s[i]:'—'} 分：${esc(x)}`:null).filter(Boolean);
   const st=S.issuesBy[r.id]||[];
   let h='';
-  if(why.length) h+=`<b>打分原因</b>\n${why.join('\n')}\n\n`;
-  h+=`<b>问题</b>\n${st.length?st.map(x=>`${x.priority} · ${esc(x.root)}${x.time?' · '+esc(x.time):''}｜${esc(x.description)}${x.status==='synced'?'（已同步）':x.status==='ignored'?'（已忽略）':''}`).join('\n'):''}${r.issues?(st.length?'\n':'')+esc(r.issues):''}${!st.length&&!r.issues?'—':''}`;
+  if(includeEvidence){
+    if(why.length) h+=`<b>打分原因</b>\n${why.join('\n')}\n\n`;
+    h+=`<b>问题</b>\n${st.length?st.map(x=>`${x.priority} · ${esc(x.root)}${x.time?' · '+esc(x.time):''}｜${esc(x.description)}${x.status==='synced'?'（已同步）':x.status==='ignored'?'（已忽略）':''}`).join('\n'):''}${r.issues?(st.length?'\n':'')+esc(r.issues):''}${!st.length&&!r.issues?'—':''}`;
+  }
   if(r.hl) h+=`\n\n<b>亮点（旧记录）</b>\n${esc(r.hl)}`;
   if(r.sugg) h+=`\n\n<b>优化建议</b>\n${esc(r.sugg)}`;
   if(r.url) h+=`\n\n<b>回放</b> <a href="${esc(r.url)}" target="_blank" rel="noopener">打开回放</a>`;
   return h;
+}
+function reasonKind(r,i){
+  const saved=(r.reasonEvidence||{})[i]; if(saved&&['low','high','other'].includes(saved.kind)) return saved.kind;
+  if(r.rubric&&r.rubric!==RUBRIC) return 'legacy';
+  const s=r.s||[]; if(s.length!==8||s.some(v=>typeof v!=='number')) return 'legacy';
+  const sorted=s.slice().sort((a,b)=>a-b);
+  if(s[i]<=sorted[1]&&sorted[1]<sorted[2]) return 'low';
+  if(s[i]===sorted[7]&&sorted[7]>sorted[6]) return 'high';
+  return 'legacy';
+}
+function reasonCards(records,nameOf){
+  const groups={low:[],high:[],legacy:[],other:[]}, issues=[];
+  records.forEach(r=>{
+    const name=esc(nameOf(r));
+    (r.reasons||[]).forEach((reason,i)=>{ if(!reason) return;
+      const e=(r.reasonEvidence||{})[i]||{}, range=e.start&&e.end?`${esc(e.start)}–${esc(e.end)}`:'未标时间';
+      groups[reasonKind(r,i)].push(`<li><b data-no-translate>${name}</b> · ${esc(DIMS[i].n)} ${r.s&&r.s[i]!=null?r.s[i]:'—'} 分 · ${range}<br><span data-no-translate>${esc(reason)}</span></li>`);
+    });
+    (r.issue_list||S.issuesBy[r.id]||[]).forEach(x=>issues.push(`<li><b data-no-translate>${name}</b> · ${esc(x.time||'未标时间')} · ${esc(x.priority||'')}<br><span data-no-translate>${esc(x.description)}</span></li>`));
+    if(r.issues) issues.push(`<li><b data-no-translate>${name}</b> · 原有问题<br><span data-no-translate>${esc(r.issues)}</span></li>`);
+  });
+  const section=(title,items)=>`<section class="evidence-group"><h4>${title}（${items.length}）</h4>${items.length?`<ul>${items.join('')}</ul>`:'<p class="hint">—</p>'}</section>`;
+  return `<div class="evidence-grid">${section('低分原因',groups.low)}${section('高分原因',groups.high)}${groups.legacy.length?section('原有原因（类别待确认）',groups.legacy):''}${groups.other.length?section('其他维度原因',groups.other):''}${section('问题记录',issues)}</div>`;
 }
 function feedbackPanel(scoreId, updatedAt, canWrite){
   const list=S.feedbacks.filter(f=>f.score_id===scoreId);
@@ -500,7 +554,7 @@ function renderBoard(){
   h+=`<div class="card"><div class="row"><h2>全部记录<small>点击一行查看原因、反馈和问题</small></h2><span class="spacer"></span><button class="btn sm" type="button" id="btnManualSelected">将所选记录指定复评</button><button class="btn sm" type="button" id="csv">导出当前筛选明细 CSV</button></div>
     <div class="tbl"><table><thead><tr><th>复评</th><th>看课日期</th><th>完课日期</th><th>版本号</th><th>评分标准</th><th>记录类型</th><th>打分人</th><th>课型</th><th>级别</th><th>Lesson</th><th>Class ID</th><th>老师</th>${SHORT.map(s=>`<th class="num">${s}</th>`).join('')}<th class="num">总分</th></tr></thead><tbody>${
     recs.slice(0,400).map(r=>{ const k=r.rev+'/'+r.id; return `<tr class="click" data-k="${esc(k)}"><td>${r.rubric===RUBRIC&&r.role==='regular'&&!r.archived?`<input type="checkbox" data-review-select="${esc(r.id)}" aria-label="选择 Class ${esc(r.classId)} 复评" ${S.reviewSelected.has(r.id)?'checked':''}>`:'—'}</td><td class="mono">${esc(r.date)}</td><td class="mono">${esc(r.completionDate||'—')}</td><td>${esc(r.courseVersion||'—')}</td><td>${esc(rubricLabel(r.rubric))}</td><td>${r.rubric!==RUBRIC?'—':isTrial(r)?'<span class="pill neu">试打</span>':'常规打分'}</td><td>${esc(revName(r.rev))}</td><td>${esc(r.type)}</td><td>${esc(r.level)}</td><td class="mono">${esc(r.lesson)}</td><td class="mono">${esc(r.classId)}</td><td>${esc(r.teacher)}</td>${
-      (r.s||[]).map(v=>`<td class="num${v!=null&&v<6?' low':''}">${v==null?'—':v}</td>`).join('')}<td class="num${r.total!=null&&r.total<60?' low':''}">${r.archived?'<span class="pill neu">仅留档</span>':`<b>${f1(r.total)}</b>`}</td></tr>${S.openRow===k?`<tr class="detail"><td colspan="21">${detailText(r)}${trialAction(r)}${feedbackPanel(r.id,r.updatedAt,r.rubric===RUBRIC&&r.role==='regular')}</td></tr>`:''}`; }).join('')}</tbody></table></div>
+      (r.s||[]).map(v=>`<td class="num${v!=null&&v<6?' low':''}">${v==null?'—':v}</td>`).join('')}<td class="num${r.total!=null&&r.total<60?' low':''}">${r.archived?'<span class="pill neu">仅留档</span>':`<b>${f1(r.total)}</b>`}</td></tr>${S.openRow===k?`<tr class="detail"><td colspan="21"><h3>Class ${esc(r.classId)} · 评分依据</h3>${reasonCards(source.filter(x=>x.classId===r.classId),x=>revName(x.rev))}${detailText(r,false)}${trialAction(r)}${feedbackPanel(r.id,r.updatedAt,r.rubric===RUBRIC&&r.role==='regular')}</td></tr>`:''}`; }).join('')}</tbody></table></div>
     ${recs.length>400?`<p class="hint">只显示最近 400 条；导出 CSV 包含全部 ${recs.length} 条。</p>`:''}</div>`;
   box.innerHTML=h;
   const ax=$('#progAxis'); if(ax) ax.onclick=e=>{ const b=e.target.closest('button'); if(b){ S.progAxis=b.dataset.a; renderBoard(); } };
@@ -556,10 +610,11 @@ function exportCsv(recs, all=false){
   if(!S.trialReady){ toast('试打分类未加载，暂不能导出'); return; }
   const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const head=LANG==='en'
-    ? ['Record ID','Observation Date','Completion Date','Course / Product Version','Scoring Date','Scorer','Role','Comparison Role','Record Group','Rubric Version','Class Type','Level','Lesson ID','Class ID','Teacher','Country','Completion Status','Camera',...DIMS.map(d=>d.n),'Weighted Total',...DIMS.map(d=>d.n+' · Reason'),'Issues','Improvement Suggestions','Highlights (legacy)','Recording URL']
-    : ['记录 ID','看课日期','完课日期','版本号','打分日期','打分人','身份','对比角色','记录范围','评分标准','课程类型','级别','Lesson ID','Class ID','老师','国家','完课状态','摄像头',...DIMS.map(d=>d.n),'加权总分',...DIMS.map(d=>d.n+'·原因'),'问题','优化建议','亮点（旧）','回放链接'];
+    ? ['Record ID','Observation Date','Completion Date','Course / Product Version','Scoring Date','Scorer','Role','Comparison Role','Record Group','Rubric Version','Class Type','Level','Lesson ID','Class ID','Teacher','Country','Completion Status','Camera',...DIMS.map(d=>d.n),'Weighted Total',...DIMS.map(d=>d.n+' · Reason'),...DIMS.map(d=>d.n+' · Evidence Type'),...DIMS.map(d=>d.n+' · Recording Interval'),'Issues','Improvement Suggestions','Highlights (legacy)','Recording URL']
+    : ['记录 ID','看课日期','完课日期','版本号','打分日期','打分人','身份','对比角色','记录范围','评分标准','课程类型','级别','Lesson ID','Class ID','老师','国家','完课状态','摄像头',...DIMS.map(d=>d.n),'加权总分',...DIMS.map(d=>d.n+'·原因'),...DIMS.map(d=>d.n+'·原因类别'),...DIMS.map(d=>d.n+'·回放区间'),'问题','优化建议','亮点（旧）','回放链接'];
   const issTxt=r=>(S.issuesBy[r.id]||[]).map(x=>`${x.priority}｜${x.root}｜${x.time||'—'}｜${x.description}`).concat(r.issues?[r.issues]:[]).join('\n');
-  const lines=[head.map(q).join(',')].concat(recs.map(r=>[r.id,r.date,r.completionDate,r.courseVersion,localDay(r.createdAt),revName(r.rev),revKind(r.rev),ROLE_TXT[r.role]||'',isTrial(r)?(LANG==='en'?'Trial':'试打'):(LANG==='en'?'Regular':'常规'),rubricLabel(r.rubric),r.type,r.level,r.lesson,r.classId,r.teacher,r.country,r.done,r.camera,...(r.s||[]),r.total,...(r.reasons||Array(8).fill('')),issTxt(r),r.sugg,r.hl,r.url].map(q).join(',')));
+  const kindText={low:LANG==='en'?'Low':'低分',high:LANG==='en'?'High':'高分',other:LANG==='en'?'Other':'其他',legacy:LANG==='en'?'Unconfirmed':'待确认'};
+  const lines=[head.map(q).join(',')].concat(recs.map(r=>[r.id,r.date,r.completionDate,r.courseVersion,localDay(r.createdAt),revName(r.rev),revKind(r.rev),ROLE_TXT[r.role]||'',isTrial(r)?(LANG==='en'?'Trial':'试打'):(LANG==='en'?'Regular':'常规'),rubricLabel(r.rubric),r.type,r.level,r.lesson,r.classId,r.teacher,r.country,r.done,r.camera,...(r.s||[]),r.total,...(r.reasons||Array(8).fill('')),...DIMS.map((_,i)=>r.reasons&&r.reasons[i]?kindText[reasonKind(r,i)]:''),...DIMS.map((_,i)=>{ const e=(r.reasonEvidence||{})[i]; return e&&e.start&&e.end?e.start+'–'+e.end:''; }),issTxt(r),r.sugg,r.hl,r.url].map(q).join(',')));
   const blob=new Blob(['﻿'+lines.join('\n')],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=(all?'TQA_V2.1_全部打分明细_':'TQA_V2.1_筛选打分明细_')+today()+'.csv'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500);
@@ -601,9 +656,8 @@ function cmpHtml(t){
     DIMS.map((dm,i)=>{ const x=df(r.s[i],e.s[i]); return `<tr><td>${esc(dm.n)}</td>${cols.map(c=>`<td class="num">${c.s[i]==null?'—':c.s[i]}</td>`).join('')}<td class="num${x!=null&&Math.abs(x)>1?' low':''}">${x==null?'—':sgn(x).replace('.00','')}</td></tr>`; }).join('')}
     <tr><td><b>加权总分</b></td>${cols.map(c=>`<td class="num"><b>${f1(c.total)}</b></td>`).join('')}<td class="num${df(r.total,e.total)!=null&&Math.abs(df(r.total,e.total))>5?' low':''}"><b>${df(r.total,e.total)==null?'—':sgn(df(r.total,e.total))}</b></td></tr></tbody></table></div>`;
   if(!me) h+='<p class="hint">没找到专家对这节课的记录。</p>';
-  d.forEach(x=>{ const why=(x.reasons||[]).map((w,i)=>w?`${SHORT[i]}：${esc(w)}`:null).filter(Boolean);
-    const il=(x.issue_list||[]).map(q=>`${q.priority} · ${esc(q.root)}${q.time?' · '+esc(q.time):''}｜${esc(q.description)}`);
-    h+=`<div style="white-space:pre-wrap"><b>${esc(x.who)} 的打分原因</b>\n${why.length?why.join('\n'):'—'}\n<b>${esc(x.who)} 的问题</b>\n${il.concat(x.issues?[esc(x.issues)]:[]).join('\n')||'—'}${x.hl?`\n<b>亮点</b>\n${esc(x.hl)}`:''}${x.sugg?`\n<b>优化建议</b>\n${esc(x.sugg)}`:''}</div>${x.id?feedbackPanel(x.id,x.updated_at,true):''}`; });
+  h+=reasonCards((me?[{...me,who:'专家（我）'}]:[]).concat(d.map(x=>({...x,reasonEvidence:x.reason_evidence||{}}))),x=>x.who);
+  d.forEach(x=>{ h+=`<div style="white-space:pre-wrap"><b>${esc(x.who)}</b>${x.hl?`\n<b>亮点</b>\n${esc(x.hl)}`:''}${x.sugg?`\n<b>优化建议</b>\n${esc(x.sugg)}`:''}</div>${x.id?feedbackPanel(x.id,x.updated_at,true):''}`; });
   return h+'</div>';
 }
 function taskRow(t,isOpen){

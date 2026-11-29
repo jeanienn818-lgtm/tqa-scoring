@@ -23,7 +23,7 @@
     ['新建打分', 'New Score'], ['按 V2.1 评分标准，每节课一条记录；8 个维度都填完才能保存。', 'Use the V2.1 rubric. Save one record per class after scoring all eight dimensions.'],
     ['清空表单', 'Clear Form'], ['通用评分规则', 'General Scoring Rules'],
     ['先看规则，再用快速指南定档；有疑问时展开完整标准', 'Read the rules, use the Quick Guide to choose a band, and open the full rubric when needed'],
-    ['平台填写要求：八维打完后，为最低分的 2 个维度、最高分的 1 个维度写原因；同分按权重概率抽选，已写原因优先保留。需要跟进的问题另记。', 'After scoring all eight dimensions, explain the two lowest and one highest. Ties are drawn with higher-weight dimensions more likely; existing reasons take priority. Record follow-up issues separately.'],
+    ['平台填写要求：八维打完后，为最低分的 2 个维度、最高分的 1 个维度填写回放时间区间和具体原因；同分按权重概率抽选，已写原因优先保留。反复出现的现象选最能支持判断的一段并说明。需要跟进的问题另记。', 'After scoring all eight dimensions, add a recording time range and a specific reason for the two lowest and one highest dimension. Ties favor higher-weight dimensions; existing reasons take priority. For recurring behavior, choose a representative segment and explain the pattern. Record follow-up issues separately.'],
     ['课程信息', 'Class Details'], ['看课日期', 'Observation Date'], ['课程类型', 'Class Type'], ['级别', 'Level'],
     ['体验课', 'Trial Class'], ['正式课', 'Regular Class'], ['如 761', 'e.g. 761'], ['用于和其他打分人配对', 'Used to match another scorer’s record'],
     ['老师', 'Teacher'], ['国家', 'Country'], ['如 越南', 'e.g. Vietnam'], ['完课状态', 'Completion Status'],
@@ -270,7 +270,14 @@
     ['试打分类暂未加载，当前统计不可用。请刷新数据。','Trial labels could not be loaded. Refresh data to view statistics.'],
     ['试打分类读取失败；请稍后刷新','Could not load trial labels. Refresh later'],
     ['试打分类未加载，暂不能导出','Trial labels are unavailable; export is temporarily disabled'],
-    ['分类暂不可用','Classification unavailable']
+    ['分类暂不可用','Classification unavailable'],
+    ['开始 03:10','Start 03:10'], ['结束 03:25','End 03:25'], ['开始时间','Start time'], ['结束时间','End time'],
+    ['老师做了什么、学生如何回应、为何支持此分数','What the teacher did, how the student responded, and why this score fits'],
+    ['请填写有效的回放时间区间（如 03:10–03:25）','Enter a valid recording interval (e.g. 03:10–03:25)'],
+    ['低分原因','Low-score Reasons'], ['高分原因','High-score Reasons'],
+    ['原有原因（类别待确认）','Earlier Reasons (category unconfirmed)'], ['其他维度原因','Other Dimension Reasons'],
+    ['未标时间','No time range'], ['原有问题','Earlier Issue'], ['问题记录','Issue Notes'], ['评分依据','Scoring Evidence'],
+    ['专家（我）','Expert (me)']
   );
   const direct = new Map(entries);
   const replacements = entries.filter(([zh]) => zh.length >= 3).sort((a, b) => b[0].length - a[0].length);
