@@ -227,7 +227,7 @@ function resetForm(keepCourse){
   if(!keepCourse){ ['f-lesson','f-class','f-country','f-url','f-completion-date','f-version'].forEach(id=>$('#'+id).value=''); $('#f-date').value=today(); }
   syncCompletionDate();
   ['f-issues','f-sugg'].forEach(id=>$('#'+id).value=''); $('#legacyBox').hidden=true;
-  S.reasons=Array(8).fill(''); S.reasonEvidence={}; S.reasonItems=Array.from({length:8},newReasonItem); S.originalReasonState=null; S.issueRows=[]; renderIssueRows();
+  S.reasons=Array(8).fill(''); S.reasonEvidence={}; S.reasonItems=Array.from({length:8},()=>[newReasonItem()]); S.originalReasonState=null; S.issueRows=[]; renderIssueRows();
   document.querySelectorAll('.why').forEach(w=>{ w.classList.remove('miss'); delete w.dataset.open; delete w.dataset.reasonReady; });
   $('#formTitle').textContent='新建打分'; $('#btnCancelEdit').hidden=true; $('#btnSave').textContent='保存记录'; $('#dupHint').hidden=true;
   paintScores();
