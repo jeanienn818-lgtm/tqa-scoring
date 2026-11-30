@@ -160,7 +160,7 @@ function buildDims(){
   });
   box.addEventListener('click',e=>{ const b=e.target.closest('.scale button'); if(!b) return;
     const i=+b.dataset.d, v=+b.dataset.v; S.scores[i]=(S.scores[i]===v)?null:v; paintScores(); });
-  box.addEventListener('click',e=>{ const o=e.target.closest('[data-open]'); if(!o) return; const w=o.closest('.why'); w.dataset.open='1'; paintScores(); w.querySelector('[data-rfield="start"]').focus(); });
+  box.addEventListener('click',e=>{ const o=e.target.closest('button[data-open]'); if(!o) return; const w=o.closest('.why'); w.dataset.open='1'; paintScores(); w.querySelector('[data-rfield="start"]').focus(); });
   box.addEventListener('click',e=>{ const b=e.target.closest('[data-add-reason],[data-remove-reason]'); if(!b) return;
     const i=b.dataset.addReason!=null?+b.dataset.addReason:+b.dataset.dim, items=S.reasonItems[i];
     if(b.dataset.addReason!=null) items.push(newReasonItem()); else items.splice(+b.dataset.removeReason,1);
