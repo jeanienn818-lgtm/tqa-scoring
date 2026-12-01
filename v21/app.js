@@ -35,7 +35,7 @@ let toastT; function toast(m){ const t=$('#toast'); t.textContent=m; t.classList
 const S = { uid:null, email:'', member:null, isAdmin:false, isOwner:false, myName:'',
   cfg:JSON.parse(JSON.stringify(DEFAULT_CFG)), mine:[], all:[], members:[], loaded:false,
   scores:Array(8).fill(null), editing:null, needName:false, renaming:false, progAxis:'scored', filter:{from:'',to:'',type:'',rev:[],level:'',rubric:RUBRIC}, openRow:null, includeUnfmt:false, authMode:'login',
-  isExpert:false, tasks:[], myTasks:[], fromTask:null, cmpOpen:null, cmpData:{}, rvWeek:null,
+  isExpert:false, tasks:[], myTasks:[], fromTask:null, fromWeekly:null, cmpOpen:null, cmpData:{}, rvWeek:null,
   trialPeriods:[], trialLabels:{}, trialReady:false, feedbacks:[], boardGroup:'regular', reviewSelected:new Set(),
   canSync:false, reasons:Array(8).fill(''), reasonEvidence:{}, reasonItems:[], originalReasonState:null, reasonKeys:reasonTieKeys(), issueRows:[], issuesBy:{}, syncItems:null, syncState:{}, syncCopied:false, openPair:null,
   reasonOverrides:{}, entryReasonOverrides:{}, reasonLoadError:'', reasonFilter:{axis:'watched',from:'',to:'',dim:'',score:'',level:'',scorer:'',classId:'',teacher:'',root:'',group:'regular'} };
@@ -62,6 +62,9 @@ function makeApi(){
     insertScore: row => un(sb.from('scores_v21').insert(row).select().single()),
     updateScore: (id,row) => un(sb.from('scores_v21').update(row).eq('id',id).select().single()),
     deleteScore: id => un(sb.from('scores_v21').delete().eq('id',id)),
+    weeklyTasks: () => pageAll(()=>sb.from('weekly_tasks_v21').select('*,weekly_batches_v21(assigned_on,due_on)').order('created_at',{ascending:false})),
+    publishWeekly: (assigned,due,tasks) => un(sb.rpc('publish_weekly_tasks_v21',{p_assigned_on:assigned,p_due_on:due,p_tasks:tasks})),
+    cancelWeekly: id => un(sb.rpc('cancel_weekly_task_v21',{p_task:id})),
     members: () => un(sb.from('members').select('*').order('created_at')),
     addMember: m => un(sb.from('members').insert(m)),
     updateMember: (email,patch) => un(sb.from('members').update(patch).eq('email',email).select()),
@@ -94,6 +97,8 @@ function makeApi(){
     setEntryReasonRoot: (scoreId,dim,entryId,root) => un(sb.rpc('set_reason_entry_root_v21',{p_score:scoreId,p_dim:dim,p_entry:entryId,p_root:root}))
   };
 }
+const WEEK=window.TQA_WEEKLY?.create({S,API,today,addDays,esc,fillTeachers,resetForm,checkDup,syncCompletionDate,toast})||
+  {load:async()=>{},render:()=>{ const box=$('#weeklyBody'); if(box) box.innerHTML='<div class="notice">任务功能暂不可用，请刷新页面。</div>'; },clear:()=>{},task:()=>null};
 function fromDb(r){ return { id:r.id, user_id:r.user_id, import_role:r.import_role, source:r.source, date:r.date, type:r.type, level:r.level, lesson:r.lesson,
   classId:r.class_id, teacher:r.teacher, country:r.country, done:r.done, completionDate:r.completion_date, courseVersion:r.course_version,
   camera:r.camera, url:r.url, s:r.s?r.s.map(Number):Array(8).fill(null), archived:!r.s,
@@ -112,10 +117,11 @@ function errMsg(e){ if(e&&e.friendly) return e.message; const m=(e&&(e.message||
   return m||'操作失败，请稍后再试'; }
 
 /* ---------------- routing ---------------- */
-const VIEWS=['score','mine','review','sync','low-reasons','high-reasons','board','setup'];
+const VIEWS=['score','weekly','mine','review','sync','low-reasons','high-reasons','board','setup'];
 function route(){
   let v=location.hash.slice(1); if(VIEWS.indexOf(v)<0) v='score';
   if((v==='board'||v==='setup'||v==='low-reasons'||v==='high-reasons') && !S.isAdmin) v='score';
+  if(v==='weekly'&&S.isExpert&&!S.isAdmin) v='score';
   if(v==='review' && !S.isAdmin && !S.isExpert) v='score';
   if(v==='sync' && !S.isAdmin && !S.canSync) v='score';
   const signedOut=!S.uid, denied=!!S.uid&&!S.member;
@@ -126,7 +132,7 @@ function route(){
   document.querySelectorAll('[data-view]').forEach(el=>el.hidden=!show||el.dataset.view!==v);
   document.querySelectorAll('.tabs a').forEach(a=>{ if(a.dataset.v===v) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
   if(!show) return;
-  if(v==='mine') renderMine(); if(v==='review') renderReview(); if(v==='sync') loadSync(); if(v==='low-reasons'||v==='high-reasons') renderReasonBoard(v); if(v==='board') renderBoard(); if(v==='setup') renderSetup();
+  if(v==='mine') renderMine(); if(v==='weekly'){ WEEK.render(); WEEK.load().then(()=>{ if(location.hash==='#weekly') WEEK.render(); }); } if(v==='review') renderReview(); if(v==='sync') loadSync(); if(v==='low-reasons'||v==='high-reasons') renderReasonBoard(v); if(v==='board') renderBoard(); if(v==='setup') renderSetup();
 }
 window.addEventListener('hashchange',route);
 
@@ -223,7 +229,7 @@ function syncCompletionDate(){
   if(!completed) input.value='';
 }
 function resetForm(keepCourse){
-  S.editing=null; S.scores=Array(8).fill(null); S.reasonKeys=reasonTieKeys(); if(!keepCourse){ S.fromTask=null; $('#taskHint').hidden=true; }
+  S.editing=null; S.scores=Array(8).fill(null); S.reasonKeys=reasonTieKeys(); if(!keepCourse){ S.fromTask=null; S.fromWeekly=null; $('#taskHint').hidden=true; $('#f-class').readOnly=false; }
   if(!keepCourse){ ['f-lesson','f-class','f-country','f-url','f-completion-date','f-version'].forEach(id=>$('#'+id).value=''); $('#f-date').value=today(); }
   syncCompletionDate();
   ['f-issues','f-sugg'].forEach(id=>$('#'+id).value=''); $('#legacyBox').hidden=true;
@@ -234,6 +240,7 @@ function resetForm(keepCourse){
 }
 function loadIntoForm(r){
   if(r.rubric!==RUBRIC){ toast('历史评分仅供查看'); return; }
+  S.fromWeekly=null; S.fromTask=null; $('#f-class').readOnly=false; $('#taskHint').hidden=true;
   S.reasonKeys=reasonTieKeys();
   S.editing=r.id; $('#f-date').value=r.date||''; $('#f-type').value=r.type||'体验课'; $('#f-level').value=r.level||'Lv1';
   $('#f-lesson').value=r.lesson||''; $('#f-class').value=r.classId||''; fillTeachers($('#f-teacher'),r.teacher||'');
@@ -262,6 +269,7 @@ async function saveForm(e){
   e.preventDefault();
   if(!API||!S.member){ toast('请先登录'); return; }
   const date=$('#f-date').value, lesson=$('#f-lesson').value.trim(), cls=$('#f-class').value.trim();
+  if(S.fromWeekly){ const assigned=WEEK.task(S.fromWeekly); if(!assigned||cls!==assigned.class_id){ toast('周任务的 Class ID 不能修改'); return; } }
   const miss=[]; if(!date) miss.push('看课日期'); if(!lesson) miss.push('Lesson ID'); if(!cls) miss.push('Class ID');
   if($('#f-done').value==='完课'&&!$('#f-completion-date').value) miss.push('完课日期');
   const unset=S.scores.map((v,i)=>v==null?SHORT[i]:null).filter(Boolean); if(unset.length) miss.push('维度：'+unset.join('、'));
@@ -319,9 +327,10 @@ async function saveForm(e){
     const put=arr=>{ const i=arr.findIndex(r=>r.id===saved.id); if(i>=0) arr[i]=saved; else arr.push(saved); };
     put(S.mine); if(S.isAdmin) put(S.all);
     try{ await saveIssues(saved.id, iss); }catch(err){ toast('分数已保存，但问题没有保存成功：'+errMsg(err)+'。请在"我的记录"里编辑这条再保存一次'); return; }
-    const wasTask=S.fromTask&&!S.editing;
-    toast(S.editing?'已保存修改':(wasTask?'已保存，复评任务已完成':'已保存')); resetForm(false);
+    const wasTask=S.fromTask&&!S.editing, wasWeekly=S.fromWeekly&&!S.editing;
+    toast(S.editing?'已保存修改':(wasTask?'已保存，复评任务已完成':wasWeekly?'已保存，周任务已完成':'已保存')); resetForm(false);
     if(wasTask){ await loadData(); location.hash='review'; }
+    else if(wasWeekly){ await WEEK.load(); location.hash='weekly'; }
   }catch(err){ toast(errMsg(err)); }
   finally{ btn.disabled=false; }
 }
@@ -1161,6 +1170,7 @@ async function afterLogin(session){
   S.isAdmin=!!S.member.is_admin; S.isOwner=!!S.member.is_owner; S.myName=S.member.name||(S.isOwner?'管理员':''); S.needName=!S.myName;
   if(S.needName){ $('#gateTitle').textContent=S.isAdmin?'你是管理员，请先填写名字以便区分':'开始打分前，请先填写你的名字'; $('#g-cancel').hidden=true; $('#g-save').textContent='开始打分'; }
   S.isExpert=S.member.compare_role==='expert'; S.canSync=!!(S.isAdmin||S.member.can_sync);
+  document.querySelector('.tabs a[data-v="weekly"]').hidden=S.isExpert&&!S.isAdmin;
   document.querySelector('.tabs a[data-v="sync"]').hidden=!S.canSync;
   document.querySelectorAll('.tabs a[data-v="board"],.tabs a[data-v="setup"]').forEach(a=>a.hidden=!S.isAdmin);
   document.querySelectorAll('.tabs a[data-v="low-reasons"],.tabs a[data-v="high-reasons"]').forEach(a=>a.hidden=!S.isAdmin);
@@ -1189,8 +1199,9 @@ async function loadData(){
     catch(e){ S.reasonLoadError=errMsg(e); }
   }
   await loadTasks();
+  await WEEK.load();
 }
-function clearState(){ Object.assign(S,{canSync:false,issuesBy:{},syncItems:null,syncState:{},openRow:null,openPair:null,uid:null,email:'',member:null,isAdmin:false,isOwner:false,isExpert:false,myName:'',mine:[],all:[],members:[],trialPeriods:[],trialLabels:{},trialReady:false,feedbacks:[],reasonOverrides:{},entryReasonOverrides:{},reasonLoadError:'',needName:false,renaming:false,editing:null,tasks:[],myTasks:[],fromTask:null,cmpOpen:null,cmpData:{}});
+function clearState(){ WEEK.clear(); Object.assign(S,{canSync:false,issuesBy:{},syncItems:null,syncState:{},openRow:null,openPair:null,uid:null,email:'',member:null,isAdmin:false,isOwner:false,isExpert:false,myName:'',mine:[],all:[],members:[],trialPeriods:[],trialLabels:{},trialReady:false,feedbacks:[],reasonOverrides:{},entryReasonOverrides:{},reasonLoadError:'',needName:false,renaming:false,editing:null,tasks:[],myTasks:[],fromTask:null,fromWeekly:null,cmpOpen:null,cmpData:{}});
   document.querySelector('.tabs a[data-v="review"]').hidden=true; document.querySelector('.tabs a[data-v="sync"]').hidden=true;
   document.querySelectorAll('.tabs a[data-v="low-reasons"],.tabs a[data-v="high-reasons"],.tabs a[data-v="board"],.tabs a[data-v="setup"]').forEach(a=>a.hidden=true); }
 async function logout(){ try{ await API.signOut(); }catch(_){} clearState(); resetForm(false); paintWho(); location.hash='score'; route(); }
@@ -1225,6 +1236,7 @@ async function boot(){
   $('#q-rev-all').onclick=()=>{ S.filter.rev=[]; S.reviewSelected.clear(); renderBoard(); };
   $('#btnSaveCfg').onclick=saveCfg;
   $('#btnReviewRefresh').onclick=async()=>{ const b=$('#btnReviewRefresh'); b.disabled=true; await loadData(); b.disabled=false; renderReview(); toast('已刷新'); };
+  $('#btnWeeklyRefresh').onclick=async()=>{ const b=$('#btnWeeklyRefresh'); b.disabled=true; await WEEK.load(); WEEK.render(); b.disabled=false; };
   $('#btnRefresh').onclick=async()=>{ const b=$('#btnRefresh'); b.disabled=true; await loadData(); b.disabled=false; renderBoard(); toast('已刷新'); };
   $('#btnExportAll').onclick=async()=>{
     if(!S.isAdmin) return;

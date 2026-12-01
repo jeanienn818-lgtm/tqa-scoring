@@ -143,6 +143,8 @@ td.zero{color:var(--faint)}.mx td.num{min-width:34px}
 .task:first-of-type{border-top:0;padding-top:0}
 .task .meta{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:13px}.task .meta span{white-space:nowrap}
 .task .sub{font-size:12px;color:var(--faint)}
+.task b{white-space:nowrap}.weekly-quota input[type=number]{width:70px;min-width:70px;min-height:36px;padding:6px;border:1px solid var(--line);border-radius:7px;background:var(--surface)}
+.weekly-quota td:first-child{min-width:145px}.weekly-quota td:not(:first-child){text-align:center}
 .cmp{grid-column:1/-1;background:var(--sunk);border-radius:8px;padding:10px 12px;font-size:12.5px;display:flex;flex-direction:column;gap:8px}
 .cmp table{background:var(--surface)}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
@@ -182,6 +184,7 @@ td.zero{color:var(--faint)}.mx td.num{min-width:34px}
   <div class="brand">TQA 看课打分台<small>V2.1</small></div>
   <nav class="tabs" aria-label="页面" id="tabs" hidden>
     <a href="#score" data-v="score">打分</a>
+    <a href="#weekly" data-v="weekly">周任务</a>
     <a href="#mine" data-v="mine">我的记录</a>
     <a href="#review" data-v="review" hidden>复评</a>
     <a href="#sync" data-v="sync" hidden>同步问题</a>
@@ -290,6 +293,12 @@ td.zero{color:var(--faint)}.mx td.num{min-width:34px}
     </form>
   </section>
 
+  <!-- ============ 每周看课任务 ============ -->
+  <section class="view" data-view="weekly" hidden>
+    <div class="vhead"><div><h1>周任务</h1><p>查看分配给自己的课程；管理员可上传总表并下发任务。</p></div><button type="button" class="btn" id="btnWeeklyRefresh">刷新任务</button></div>
+    <div id="weeklyBody"></div>
+  </section>
+
   <!-- ============ 我的记录 ============ -->
   <section class="view" data-view="mine" hidden>
     <div class="vhead"><div><h1>我的记录</h1><p>只显示你自己的打分；点击一行查看详情、编辑或删除。</p></div></div>
@@ -344,7 +353,8 @@ td.zero{color:var(--faint)}.mx td.num{min-width:34px}
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
-<script src="i18n.js?v=20261130-multi"></script>
+<script src="i18n.js?v=20261201-weekly"></script>
 <script src="rubric-v21.js"></script>
-<script src="app.js?v=20261201-board-date"></script>
+<script src="weekly.js?v=20261201-weekly"></script>
+<script src="app.js?v=20261201-weekly"></script>
 </body></html>

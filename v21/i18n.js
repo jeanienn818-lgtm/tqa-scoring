@@ -11,7 +11,10 @@
   // their original values so both languages use the same records.
   const entries = [
     ['TQA 看课打分台', 'TQA Scoring Platform'],
-    ['打分', 'Score'], ['我的记录', 'My Records'], ['复评', 'Expert Review'], ['同步问题', 'Sync Issues'], ['看板', 'Dashboard'], ['设置', 'Settings'],
+    ['打分', 'Score'], ['周任务', 'Weekly Tasks'], ['我的记录', 'My Records'], ['复评', 'Expert Review'], ['同步问题', 'Sync Issues'], ['看板', 'Dashboard'], ['设置', 'Settings'],
+    ['查看分配给自己的课程；管理员可上传总表并下发任务。', 'View your assigned classes. Administrators can upload a master list and publish assignments.'],
+    ['刷新任务', 'Refresh Tasks'], ['周任务的 Class ID 不能修改', 'The Class ID of an assigned class cannot be changed'],
+    ['已保存，周任务已完成', 'Saved; weekly assignment completed'],
     ['登录', 'Sign In'], ['首次使用 · 设置密码', 'First time · Set password'], ['邮箱', 'Email'], ['密码', 'Password'],
     ['管理员登记的邮箱', 'Email registered by the administrator'], ['至少 8 位', 'At least 8 characters'], ['再输入一次密码', 'Confirm password'],
     ['第一次使用请点"首次使用 · 设置密码"。忘记密码请联系管理员。', 'First time here? Select “Set password.” Contact an administrator if you forgot your password.'],
