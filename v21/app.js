@@ -25,7 +25,7 @@ const pct = v => (v==null||isNaN(v))?'—':Math.round(v*100)+'%';
 const sgn = v => (v==null||isNaN(v))?'—':((v>0?'+':v<0?'−':'')+Math.abs(Math.round(v*100)/100).toFixed(2));
 const rubricLabel = v => v==='Unspecified'?(LANG==='en'?'Unspecified':'未标注'):(v||'—');
 const today = () => { const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
-const localDay = iso => { const d=new Date(iso); if(isNaN(d)) return ''; return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+const localDay = iso => { if(!iso) return ''; const d=new Date(iso); if(isNaN(d)) return ''; return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 const addDays = (s,n) => { const d=new Date(s+'T00:00:00'); d.setDate(d.getDate()+n); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
 const weighted = s => (s.every(v=>typeof v==='number')) ? Math.round(s.reduce((a,v,i)=>a+v*DIMS[i].w,0)*100)/10 : null;
 // Fixed for one form: sorting independent exponential keys samples tied scores by weight without replacement.
@@ -538,7 +538,8 @@ function renderReasonBoard(view){
 }
 function isManualPair(p){ return S.tasks.some(t=>t.score_id===p.n.id&&t.created_by==='admin'&&t.status!=='cancelled'); }
 
-function inRange(r){ const f=S.filter; if(f.from&&(r.date||'')<f.from) return false; if(f.to&&(r.date||'')>f.to) return false; if(f.type&&r.type!==f.type) return false; if(f.level&&r.level!==f.level) return false; return true; }
+function boardDate(r){ return S.progAxis==='scored'?(localDay(r.createdAt)||r.date||''):(r.date||''); }
+function inRange(r){ const f=S.filter, day=boardDate(r); if(f.from&&day<f.from) return false; if(f.to&&day>f.to) return false; if(f.type&&r.type!==f.type) return false; if(f.level&&r.level!==f.level) return false; return true; }
 function selectedScorer(id){ return !S.filter.rev.length||S.filter.rev.includes(id); }
 function allIssues(r){
   const st=(S.issuesBy[r.id]||[]).map(x=>({ok:true,structured:true,time:x.time||'',text:x.description,root:x.root,pri:x.priority,status:x.status,sev:x.priority==='P0'}));
@@ -594,6 +595,7 @@ function renderBoard(){
   const box=$('#boardBody'); if(!box) return;
   if(!API) return;
   if(!S.trialReady){ box.innerHTML='<div class="notice">试打分类暂未加载，当前统计不可用。请刷新数据。</div>'; return; }
+  document.querySelectorAll('#q-axis button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.a===S.progAxis)));
   const source=allRecords().filter(r=>r.rubric===S.filter.rubric);
   const trialView=S.filter.rubric===RUBRIC&&S.boardGroup==='trial';
   const all=source.filter(r=>!isTrial(r));
@@ -621,7 +623,8 @@ function renderBoard(){
     <div class="kpi"><span class="v">${new Set(shown.map(r=>r.rev)).size}</span><span class="l">打分人</span></div>
     <div class="kpi"><span class="v">${P.length}</span><span class="l">打分者 / 专家配对（${new Set(P.map(p=>p.c)).size} 节课）</span></div>
     <div class="kpi"><span class="v">${f1(avg(shown.map(r=>r.total)))}</span><span class="l">平均总分</span></div></div>`;
-  h+=progress(trialView?trialRecords:all);
+  if(S.progAxis==='scored'&&shown.some(r=>!r.createdAt)) h+='<p class="hint">首批导入的记录没有打分时间，按看课日期计。</p>';
+  h+=progress(shown);
   h+=levelCard(shown);
   h+=spreadCard(shown);
   // consistency
@@ -672,19 +675,18 @@ function renderBoard(){
       <a class="btn sm" href="#sync">去同步问题</a></div>`;
   if(list.length){
     h+=`<div class="tbl"><table><thead><tr><th>看课日期</th><th>Lesson</th><th>老师</th><th>打分人</th><th>时间点</th><th>现象</th><th>根因</th><th>交给</th></tr></thead><tbody>${
-      list.slice().sort((a,b)=>(b.r.date||'').localeCompare(a.r.date||'')).slice(0,300).map(x=>`<tr><td class="mono">${esc(x.r.date)}</td><td class="mono">${esc(x.r.lesson)}</td><td>${esc(x.r.teacher)}</td><td>${esc(revName(x.r.rev))}</td><td class="mono">${esc(x.time)}</td><td>${x.pri?`<span class="pill ${x.pri==='P0'?'bad':x.pri==='P1'?'warn':'neu'}">${x.pri}</span> `:''}${esc(x.text)}${x.status==='synced'?' <span class="hint">已同步</span>':''}</td><td>${esc(x.root)}</td><td>${esc(ROOT_TO[x.root]||'按格式重写')}</td></tr>`).join('')}</tbody></table></div>`;
+      list.slice().sort((a,b)=>boardDate(b.r).localeCompare(boardDate(a.r))).slice(0,300).map(x=>`<tr><td class="mono">${esc(x.r.date)}</td><td class="mono">${esc(x.r.lesson)}</td><td>${esc(x.r.teacher)}</td><td>${esc(revName(x.r.rev))}</td><td class="mono">${esc(x.time)}</td><td>${x.pri?`<span class="pill ${x.pri==='P0'?'bad':x.pri==='P1'?'warn':'neu'}">${x.pri}</span> `:''}${esc(x.text)}${x.status==='synced'?' <span class="hint">已同步</span>':''}</td><td>${esc(x.root)}</td><td>${esc(ROOT_TO[x.root]||'按格式重写')}</td></tr>`).join('')}</tbody></table></div>`;
     if(list.length>300) h+=`<p class="hint">表格只显示最近 300 条；复制时包含全部 ${list.length} 条。</p>`;
   } else h+='<div class="empty">所选范围内还没有按格式填写的问题。</div>';
   h+='</div>';
   // all records
-  const recs=shown.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+  const recs=shown.slice().sort((a,b)=>boardDate(b).localeCompare(boardDate(a))||(b.createdAt||'').localeCompare(a.createdAt||''));
   h+=`<div class="card"><div class="row"><h2>全部记录<small>点击一行查看原因、反馈和问题</small></h2><span class="spacer"></span><button class="btn sm" type="button" id="btnManualSelected">将所选记录指定复评</button><button class="btn sm" type="button" id="csv">导出当前筛选明细 CSV</button></div>
-    <div class="tbl"><table><thead><tr><th>复评</th><th>看课日期</th><th>完课日期</th><th>版本号</th><th>评分标准</th><th>记录类型</th><th>打分人</th><th>课型</th><th>级别</th><th>Lesson</th><th>Class ID</th><th>老师</th>${SHORT.map(s=>`<th class="num">${s}</th>`).join('')}<th class="num">总分</th></tr></thead><tbody>${
-    recs.slice(0,400).map(r=>{ const k=r.rev+'/'+r.id; return `<tr class="click" data-k="${esc(k)}"><td>${r.rubric===RUBRIC&&r.role==='regular'&&!r.archived?`<input type="checkbox" data-review-select="${esc(r.id)}" aria-label="选择 Class ${esc(r.classId)} 复评" ${S.reviewSelected.has(r.id)?'checked':''}>`:'—'}</td><td class="mono">${esc(r.date)}</td><td class="mono">${esc(r.completionDate||'—')}</td><td>${esc(r.courseVersion||'—')}</td><td>${esc(rubricLabel(r.rubric))}</td><td>${r.rubric!==RUBRIC?'—':isTrial(r)?'<span class="pill neu">试打</span>':'常规打分'}</td><td>${esc(revName(r.rev))}</td><td>${esc(r.type)}</td><td>${esc(r.level)}</td><td class="mono">${esc(r.lesson)}</td><td class="mono">${esc(r.classId)}</td><td>${esc(r.teacher)}</td>${
-      (r.s||[]).map(v=>`<td class="num${v!=null&&v<6?' low':''}">${v==null?'—':v}</td>`).join('')}<td class="num${r.total!=null&&r.total<60?' low':''}">${r.archived?'<span class="pill neu">仅留档</span>':`<b>${f1(r.total)}</b>`}</td></tr>${S.openRow===k?`<tr class="detail"><td colspan="21"><h3>Class ${esc(r.classId)} · 评分依据</h3>${reasonCards(source.filter(x=>x.classId===r.classId),x=>revName(x.rev))}${detailText(r,false)}${trialAction(r)}${feedbackPanel(r.id,r.updatedAt,r.rubric===RUBRIC&&r.role==='regular')}</td></tr>`:''}`; }).join('')}</tbody></table></div>
+    <div class="tbl"><table><thead><tr><th>复评</th><th>打分日期</th><th>看课日期</th><th>完课日期</th><th>版本号</th><th>评分标准</th><th>记录类型</th><th>打分人</th><th>课型</th><th>级别</th><th>Lesson</th><th>Class ID</th><th>老师</th>${SHORT.map(s=>`<th class="num">${s}</th>`).join('')}<th class="num">总分</th></tr></thead><tbody>${
+    recs.slice(0,400).map(r=>{ const k=r.rev+'/'+r.id; return `<tr class="click" data-k="${esc(k)}"><td>${r.rubric===RUBRIC&&r.role==='regular'&&!r.archived?`<input type="checkbox" data-review-select="${esc(r.id)}" aria-label="选择 Class ${esc(r.classId)} 复评" ${S.reviewSelected.has(r.id)?'checked':''}>`:'—'}</td><td class="mono">${esc(localDay(r.createdAt)||'—')}</td><td class="mono">${esc(r.date)}</td><td class="mono">${esc(r.completionDate||'—')}</td><td>${esc(r.courseVersion||'—')}</td><td>${esc(rubricLabel(r.rubric))}</td><td>${r.rubric!==RUBRIC?'—':isTrial(r)?'<span class="pill neu">试打</span>':'常规打分'}</td><td>${esc(revName(r.rev))}</td><td>${esc(r.type)}</td><td>${esc(r.level)}</td><td class="mono">${esc(r.lesson)}</td><td class="mono">${esc(r.classId)}</td><td>${esc(r.teacher)}</td>${
+      (r.s||[]).map(v=>`<td class="num${v!=null&&v<6?' low':''}">${v==null?'—':v}</td>`).join('')}<td class="num${r.total!=null&&r.total<60?' low':''}">${r.archived?'<span class="pill neu">仅留档</span>':`<b>${f1(r.total)}</b>`}</td></tr>${S.openRow===k?`<tr class="detail"><td colspan="22"><h3>Class ${esc(r.classId)} · 评分依据</h3>${reasonCards(source.filter(x=>x.classId===r.classId),x=>revName(x.rev))}${detailText(r,false)}${trialAction(r)}${feedbackPanel(r.id,r.updatedAt,r.rubric===RUBRIC&&r.role==='regular')}</td></tr>`:''}`; }).join('')}</tbody></table></div>
     ${recs.length>400?`<p class="hint">只显示最近 400 条；导出 CSV 包含全部 ${recs.length} 条。</p>`:''}</div>`;
   box.innerHTML=h;
-  const ax=$('#progAxis'); if(ax) ax.onclick=e=>{ const b=e.target.closest('button'); if(b){ S.progAxis=b.dataset.a; renderBoard(); } };
   const inc=$('#incUnf'); if(inc) inc.onchange=()=>{ S.includeUnfmt=inc.checked; renderBoard(); };
   $('#csv').onclick=()=>exportCsv(recs);
   box.querySelectorAll('input[data-review-select]').forEach(input=>input.onchange=()=>{ if(input.checked) S.reviewSelected.add(input.dataset.reviewSelect); else S.reviewSelected.delete(input.dataset.reviewSelect); });
@@ -707,11 +709,12 @@ function renderBoard(){
 function levelMix(L){ const m={}; L.forEach(r=>{ if(r.level) m[r.level]=(m[r.level]||0)+1; }); return Object.keys(m).sort().map(k=>`${esc(k)}×${m[k]}`).join(' · ')||'—'; }
 function needsAttn(r){ return (r.total!=null&&r.total<60)||(r.s||[]).some(v=>typeof v==='number'&&v<6); }
 function progress(all){
-  const scored=S.progAxis==='scored'; const key=r=>scored?(localDay(r.createdAt)||r.date||''):(r.date||'');
-  const f=S.filter; const L=all.filter(r=>{ const k=key(r); if(f.from&&k<f.from) return false; if(f.to&&k>f.to) return false; if(f.type&&r.type!==f.type) return false; if(f.level&&r.level!==f.level) return false; if(!selectedScorer(r.rev)) return false; return true; });
-  const td=today(); const tdL=L.filter(r=>localDay(r.createdAt)===td);
-  let h=`<div class="card"><div class="row"><h2>每日打分进度<small>今天：${new Set(tdL.map(r=>r.rev)).size} 人在打分，已完成 ${tdL.length} 节</small></h2><span class="spacer"></span>
-    <div class="seg" id="progAxis" role="group" aria-label="日期口径"><button type="button" data-a="scored" aria-pressed="${scored}">按打分日期</button><button type="button" data-a="watched" aria-pressed="${!scored}">按看课日期</button></div></div>`;
+  const scored=S.progAxis==='scored', key=boardDate, L=all;
+  const td=today(); const tdL=L.filter(r=>key(r)===td);
+  const people=new Set(tdL.map(r=>r.rev)).size;
+  const todayText=LANG==='en'?`${scored?'Scored today':'Observation date today'}: ${people} scorer${people===1?'':'s'}, ${tdL.length} class${tdL.length===1?'':'es'}`:`${scored?'今天打分':'今天看课日期'}：${people} 人，${tdL.length} 节`;
+  let h=`<div class="card"><div class="row"><h2>每日打分进度<small>${todayText}</small></h2><span class="spacer"></span>
+    <span class="hint">${scored?'按打分日期':'按看课日期'}</span></div>`;
   if(!L.length) return h+'<div class="empty">所选范围内没有打分记录。</div></div>';
   const days={}; L.forEach(r=>{ const k=key(r)||'未填'; (days[k]=days[k]||[]).push(r); });
   const ds=Object.keys(days).sort().reverse(); const mx=Math.max(...ds.map(d=>days[d].length));
@@ -1213,6 +1216,7 @@ async function boot(){
   $('#q-group').onchange=()=>{ S.boardGroup=$('#q-group').value; S.filter.rev=[]; S.reviewSelected.clear(); renderBoard(); };
   $('#f-class').addEventListener('input',checkDup);
   $('#presets').onclick=e=>{ const b=e.target.closest('button'); if(b) setPreset(b.dataset.p); };
+  $('#q-axis').onclick=e=>{ const b=e.target.closest('button[data-a]'); if(!b) return; S.progAxis=b.dataset.a; S.reviewSelected.clear(); renderBoard(); };
   ['q-from','q-to'].forEach(id=>$('#'+id).addEventListener('change',()=>{ S.filter.from=$('#q-from').value; S.filter.to=$('#q-to').value; document.querySelectorAll('#presets button').forEach(b=>b.setAttribute('aria-pressed','false')); renderBoard(); }));
   $('#q-type').onchange=()=>{ S.filter.type=$('#q-type').value; renderBoard(); };
   $('#q-rev-options').onchange=e=>{ const input=e.target.closest('input[type="checkbox"]'); if(!input) return;

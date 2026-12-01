@@ -321,6 +321,7 @@ td.zero{color:var(--faint)}.mx td.num{min-width:34px}
     <div class="card">
       <div class="filters">
         <div class="field"><label>快捷范围</label><div class="seg" id="presets"><button type="button" data-p="week">本周</button><button type="button" data-p="d14">近 14 天</button><button type="button" data-p="d28">近 28 天</button><button type="button" data-p="all" aria-pressed="true">全部</button></div></div>
+        <div class="field"><label>日期口径</label><div class="seg" id="q-axis" role="group" aria-label="日期口径"><button type="button" data-a="scored" aria-pressed="true">按打分日期</button><button type="button" data-a="watched" aria-pressed="false">按看课日期</button></div></div>
         <div class="field"><label for="q-from">开始日期</label><input type="date" id="q-from"></div>
         <div class="field"><label for="q-to">结束日期</label><input type="date" id="q-to"></div>
         <div class="field"><label for="q-rubric">评分标准</label><select id="q-rubric"><option value="V2.1">V2.1</option><option value="V1.9">V1.9</option><option value="Unspecified">未标注</option></select></div>
@@ -345,5 +346,5 @@ td.zero{color:var(--faint)}.mx td.num{min-width:34px}
 <script src="config.js"></script>
 <script src="i18n.js?v=20261130-multi"></script>
 <script src="rubric-v21.js"></script>
-<script src="app.js?v=20261130-reason-focus"></script>
+<script src="app.js?v=20261201-board-date"></script>
 </body></html>
