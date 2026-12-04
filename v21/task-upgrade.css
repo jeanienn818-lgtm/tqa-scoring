@@ -1,0 +1,13 @@
+/* TQA V2.1: additions only, inherit the existing palette. */
+.task-preview{max-height:430px;overflow:auto}.task-preview td{white-space:normal}.task-preview small{color:var(--faint)}
+.task-people{margin:10px 0}.task-people .pill{white-space:normal}
+#taskImport,#adminTaskList,#myTaskList,#highlightBoardBody{min-width:0}
+#taskImport .grid{grid-template-columns:repeat(auto-fit,minmax(185px,1fr))}
+#taskImport .field input[type=file]{width:100%;min-width:0}
+.highlight-row{display:grid;grid-template-columns:110px 110px minmax(180px,1fr) auto;gap:10px;align-items:end;padding:12px 0;border-top:1px solid var(--line)}
+.highlight-row textarea{width:100%;min-width:0;resize:vertical}.highlight-desc{min-width:220px;max-width:460px;white-space:pre-wrap!important;overflow-wrap:anywhere}
+.tqa-dialog{width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 40px);overflow:auto;padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--card,#151d26);color:inherit;box-shadow:0 20px 70px #0008}
+.tqa-dialog::backdrop{background:#0009}.tqa-dialog .field{margin:10px 0}.tqa-dialog .row{flex-wrap:wrap}.tqa-dialog .grid{grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}
+.member-table{margin-top:14px}.member-table table{width:100%;table-layout:auto;min-width:880px}.member-table th,.member-table td{white-space:normal;vertical-align:middle;overflow-wrap:anywhere;padding:9px 10px}.member-table td:first-child{min-width:86px;font-weight:600}.member-table td:nth-child(2){min-width:155px}.member-table td:nth-child(3),.member-table td:nth-child(4){min-width:95px}.member-table td:nth-child(5){min-width:95px}.member-table td:last-child{min-width:64px}.member-table .pill{white-space:nowrap}
+@media(max-width:900px){.member-table table,.member-table tbody{display:block;min-width:0}.member-table thead{display:none}.member-table tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px 14px;border:1px solid var(--line);border-radius:9px;margin:9px 0;padding:10px}.member-table td{display:block!important;min-width:0!important;white-space:normal!important;padding:5px 3px!important;border:0!important}.member-table td::before{display:block;content:attr(data-label);color:var(--faint);font-size:11px;font-weight:normal;margin-bottom:2px}.member-table td:nth-child(2){grid-column:span 2}.member-table td:last-child{grid-column:span 2}.member-table td:last-child::before{display:none}}
+@media(max-width:620px){.highlight-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.highlight-row .field:nth-child(3){grid-column:1/-1}.highlight-row button{grid-column:2}.tqa-dialog{padding:14px}}

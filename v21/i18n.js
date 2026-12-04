@@ -299,7 +299,16 @@
   const direct = new Map(entries);
   const replacements = entries.filter(([zh]) => zh.length >= 3).sort((a, b) => b[0].length - a[0].length);
   const shortFragments = [[' 节',' classes'],[' 条',' entries'],[' 行',' rows'],['共 ','Total '],['还差 ','Need ']];
+  const upgradePhrases = [
+    ['记录优秀教学行为或学生学习表现，填写回放起止时间及具体描述；没有高光时刻可不填。','Record outstanding teaching or student learning moments with replay timestamps and a description. Optional.'],
+    ['发布固定任务、追加临时任务、管理分配及完成进度。','Publish weekly batches, add extra assignments and manage completion.'],
+    ['查看已分配课程，打开回放并开始打分。','See assigned classes, open replays and start scoring.'],
+    ['筛选并导出课堂优秀片段。','Filter and export classroom highlights.'],
+    ['选填，不影响评分','Optional; does not affect scoring'],
+    ['添加高光时刻','Add highlight'],['课中高光时刻','Classroom Highlights'],['我的任务','My Tasks'],['任务管理','Task Management']
+  ];
   function translate(value) {
+    if (lang === "en" && typeof value === "string") for (const [zh,en] of upgradePhrases) value = value.split(zh).join(en);
     if (lang !== 'en' || !value || !/[\u3400-\u9fff]/.test(value)) return value;
     const trimmed = value.trim();
     if (direct.has(trimmed)) return value.replace(trimmed, direct.get(trimmed));
