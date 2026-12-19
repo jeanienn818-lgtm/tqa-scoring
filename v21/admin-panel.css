@@ -1,0 +1,103 @@
+/* Same light palette as the administrator workspace, even on dark-mode devices.
+   Outside the embedded panel the original V2.1 theme and header stay intact. */
+html.admin-panel:root {
+  color-scheme: light;
+  --navh: 0px;
+  --bg: #f3f6f8;
+  --surface: #fff;
+  --card: var(--surface);
+  --sunk: #f5f8fa;
+  --fg: #182b3b;
+  --muted: #576d7e;
+  --faint: #607487;
+  --line: #dee6eb;
+  --accent: #08796f;
+  --accent-soft: #e4f5ef;
+  --accent-fg: #fff;
+  --good: #087263;
+  --good-soft: #e1f5ee;
+  --warn: #90540e;
+  --warn-soft: #fff4df;
+  --bad: #b7423d;
+  --bad-soft: #ffeeeb;
+  --b12: #b53838;
+  --b34: #b54c20;
+  --b56: #935b0a;
+  --b78: #08796f;
+  --b910: #3268b2;
+  --body: -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",Arial,sans-serif;
+  --display: var(--body);
+  accent-color: var(--accent);
+  scroll-padding-bottom: 100px;
+}
+html.admin-panel body { margin: 0; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased }
+html.admin-panel body::before { content: none }
+html.admin-panel body > header.top { display: none }
+html.admin-panel main.wrap { margin: 0; max-width: none; padding: 0 0 12px; gap: 16px }
+html.admin-panel .vhead { align-items: center }
+html.admin-panel .vhead h1 { font-size: 19px; line-height: 1.45; margin-bottom: 4px }
+html.admin-panel .card, html.admin-panel .kpi {
+  border-radius: 15px;
+  padding: clamp(14px, 1.6vw, 20px);
+  box-shadow: 0 2px 4px #162f4103;
+}
+html.admin-panel .card h2 { font-size: 16px }
+html.admin-panel .kpi .v { font: 650 24px/1.4 var(--body) }
+html.admin-panel .kpi .l, html.admin-panel .field label { font-size: 13px; font-weight: 550 }
+html.admin-panel a { color: var(--accent) }
+html.admin-panel .btn { text-decoration: none; border-radius: 8px; justify-content: center; font-weight: 560; max-width: 100% }
+html.admin-panel .btn:not(.primary):not(.danger):hover:enabled,
+html.admin-panel .scale button[aria-pressed=false]:hover { color: var(--accent); background: #eff9f7; border-color: #8ec5b9 }
+html.admin-panel .btn.primary:hover { background: #075e58; filter: none }
+html.admin-panel :is(input, select, textarea) { min-width: 0; max-width: 100% }
+html.admin-panel :is(input, textarea)::placeholder { color: var(--faint) }
+html.admin-panel .field :is(input[readonly], select:disabled) { background: var(--sunk); opacity: 1 }
+html.admin-panel .tbl { max-width: 100%; min-width: 0 }
+html.admin-panel :is(th, td) { padding: 10px 11px; vertical-align: middle }
+html.admin-panel th { font-weight: 600 }
+html.admin-panel .score-task-info summary { color: var(--accent) }
+html.admin-panel :is(#taskStatus, #taskBatchFilter, #taskPersonFilter) { width: auto; max-width: min(320px,100%) }
+
+/* Keep long forms navigable and modal dialogs visually separate. */
+html.admin-panel #setupBody { display: grid; gap: 16px; grid-template-columns: minmax(0,1fr) }
+html.admin-panel .two { grid-template-columns: repeat(auto-fit,minmax(min(340px,100%),1fr)); gap: 16px }
+html.admin-panel [data-view=setup] > .vhead { position: sticky; top: 0; z-index: 4; background: var(--bg); padding: 4px 0 10px }
+html.admin-panel .tqa-dialog { border-radius: 15px; box-shadow: 0 16px 60px #12344333; overflow-wrap: anywhere }
+html.admin-panel .tqa-dialog::backdrop { background: #102c3c66 }
+html.admin-panel .tqa-dialog > .row:first-child { justify-content: space-between }
+html.admin-panel .tqa-dialog .row { flex-wrap: wrap !important }
+html.admin-panel .tqa-dialog > :not(:first-child) { margin-top: 12px }
+html.admin-panel .dim { padding-block: 15px 4px; gap: 9px 16px }
+html.admin-panel .dim summary { max-width: 100%; overflow-wrap: anywhere }
+html.admin-panel .dim .guide { grid-template-columns: repeat(auto-fit,minmax(min(255px,100%),1fr)) }
+html.admin-panel .totalbar { position: sticky; bottom: 0; z-index: 5; border-radius: 12px; box-shadow: 0 -4px 16px #1234430e }
+html.admin-panel .totalbar .t { color: var(--accent); font-family: var(--body) }
+html.admin-panel .pill { border-radius: 6px; padding: 3px 8px }
+html.admin-panel #toast { width: max-content; overflow-wrap: anywhere }
+
+@media (max-width: 760px) {
+  html.admin-panel .dim { grid-template-columns: minmax(0,1fr) }
+  html.admin-panel .scale { justify-content: flex-start }
+  html.admin-panel .kpis { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  html.admin-panel .kpi { padding: 11px }
+  html.admin-panel .kpi .v { font-size: 21px }
+  html.admin-panel .task { grid-template-columns: minmax(0,1fr) }
+  html.admin-panel .task .meta span { white-space: normal; overflow-wrap: anywhere }
+  html.admin-panel .totalbar { gap: 8px; padding: 8px 10px }
+  html.admin-panel .totalbar .flags { flex: 1 1 120px }
+  html.admin-panel .totalbar .spacer { display: none }
+  html.admin-panel .totalbar .t { font-size: 21px }
+  html.admin-panel .dim .guide .band { grid-template-columns: 44px minmax(0,1fr) }
+}
+@media (max-width: 480px), (max-height: 430px) {
+  html.admin-panel [data-view=setup] > .vhead { position: static }
+  html.admin-panel .btn { white-space: normal }
+  html.admin-panel .dim .dn small { white-space: nowrap }
+  html.admin-panel .tqa-dialog { width: calc(100% - 16px); max-height: calc(100% - 16px) }
+  html.admin-panel .scale { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px }
+  html.admin-panel .scale button { width: 100%; height: 36px }
+}
+
+/* The outer workspace already provides the page title. */
+html.admin-panel [data-view=setup] > .vhead h1 { display: none }
+html.admin-panel [data-view=setup] > .vhead p { margin: 0; line-height: 1.55 }

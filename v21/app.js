@@ -1,5 +1,7 @@
 (function(){
 "use strict";
+const panel=window.TQAPanel;
+if(panel?.invalid)return;
 const LANG = window.TQA_I18N?.lang || 'zh';
 const DIMS = window.TQA_V21?.[LANG]?.dimensions;
 const RUBRIC = 'V2.1';
@@ -42,7 +44,7 @@ const S = { uid:null, email:'', member:null, isAdmin:false, isOwner:false, myNam
 
 /* ---------------- data layer (Supabase) ---------------- */
 const CONF = window.TQA_CONFIG || {};
-const API = window.__TQA_MOCK_API || makeApi();
+const API = panel?.API || window.__TQA_MOCK_API || makeApi();
 function makeApi(){
   if(!window.supabase||!CONF.supabaseUrl||/YOUR_/.test(CONF.supabaseUrl)) return null;
   const sb = window.supabase.createClient(CONF.supabaseUrl, CONF.supabaseAnonKey, {auth:{persistSession:true,autoRefreshToken:true}});
@@ -274,6 +276,7 @@ function syncCompletionDate(){
   else if(!input.value&&input.dataset.assignedDate) input.value=input.dataset.assignedDate;
 }
 function resetForm(keepCourse){
+  if(!keepCourse)panel?.edit(false);
   U.setHighlights([]); if(!keepCourse) U.clearTask();
   $('#f-note').value=''; S.editVersion=null; collapseGuides();
   S.editing=null; S.scores=Array(8).fill(null); S.reasonKeys=reasonTieKeys(); if(!keepCourse){ S.fromTask=null; $('#taskHint').hidden=true; }
@@ -406,6 +409,7 @@ async function saveForm(e){
     toast(S.editing?'已保存修改':(wasTask?'已保存，复评任务已完成':'已保存'));
     resetForm(false);
     U.setMineFilter('active');
+    if(panel&&!wasTask){panel.saved();return;}
     await loadData();
     if(S.uid===uid){location.hash=wasTask?'review':'tasks-mine';window.scrollTo(0,0);}
   }catch(err){ toast(errMsg(err)); }
@@ -1249,7 +1253,7 @@ async function afterLogin(session){
   document.querySelectorAll('.tabs a[data-v="board"],.tabs a[data-v="setup"]').forEach(a=>a.hidden=!S.isAdmin);
   document.querySelectorAll('.tabs a[data-v="low-reasons"],.tabs a[data-v="high-reasons"]').forEach(a=>a.hidden=!S.isAdmin);
   document.querySelector('.tabs a[data-v="review"]').hidden=!(S.isAdmin||S.isExpert);
-  try{ S.cfg=Object.assign(JSON.parse(JSON.stringify(DEFAULT_CFG)),(await API.config())||{}); }catch(_){}
+  try{ S.cfg=Object.assign(JSON.parse(JSON.stringify(DEFAULT_CFG)),(await API.config())||{}); }catch(err){if(panel)throw err}
   fillTeachers($('#f-teacher'),(S.cfg.teachers||[])[0]||'');
   await loadData(); paintWho(); route();
 }
@@ -1357,11 +1361,19 @@ async function boot(){
   $('#pwForm').addEventListener('submit',async e=>{ e.preventDefault(); const p=$('#p-new').value; if(p.length<8){ toast('密码至少 8 位'); return; }
     try{ await API.setPassword(p); $('#p-new').value=''; toast('密码已更新'); }catch(err){ toast(errMsg(err)); } });
   if(!API){ showNotice('<b>网站还没有连接数据库：</b>请在 config.js 中填写 Supabase 项目地址和 anon key。'); route(); return; }
+  if(panel){
+    try{
+      const session=await API.session();
+      if(!panel.valid()||session?.user?.id!==panel.uid)throw Error('请重新登录。');
+      await afterLogin(session);
+    }catch{panel.fail('无法加载当前账户的信息，请重新登录或刷新。')}
+    return;
+  }
   API.onAuth((ev)=>{ if(ev==='SIGNED_OUT'&&S.uid){ clearState(); resetForm(false); paintWho(); route(); } });
   try{ const s=await API.session(); if(s) await afterLogin(s); }catch(e){ toast(errMsg(e)); }
   route();
 }
 const U=window.TQA_TASK_UPGRADE.create({S,API,$,esc,toast,errMsg,LANG,validVideoRange,resetForm,fillTeachers,syncCompletionDate,checkDup,loadData,revName,loadIntoForm,refreshReplay,isTrial,RUBRIC});
 window.TQALive={S,API,U,route,loadData,afterLogin,fromDb,isTrial,revName,LANG,DIMS,RUBRIC,renderMine};
-boot();
+boot().catch(err=>{if(panel)panel.fail('功能加载失败，请刷新重试。');else throw err});
 })();

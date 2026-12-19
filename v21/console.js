@@ -77,11 +77,95 @@ P.persist=()=>{
  saving=saving.then(run,run);return saving
 };
 P.delaySave=()=>{if(!loaded)return;clearTimeout(timer);if(dirty())state('等待保存');timer=setTimeout(()=>P.persist(),400)};
-window.addEventListener('beforeunload',ev=>{if(dirty()){ev.preventDefault();ev.returnValue=''}});
-P.legacy=async id=>{
- try{guard();if(dirty()&&!await P.persist()){if(id!=='logout'||!confirm('未同步的规划会丢失，仍然退出？'))return}
- await host.legacy(id,active)}catch(err){toast(err.message||'无法打开原版页面')}
+window.addEventListener('beforeunload',ev=>{if(dirty()||panel?.dirty||panel?.writing){ev.preventDefault();ev.returnValue=''}});
+// Keep the navigation, login and workspace alive while using the actual
+// production editors. Only "原版管理" and logout leave this workspace.
+const panelNames={'tasks-mine':'我的待处理任务',mine:'我的评分记录',setup:'设置',review:'复评管理',
+ 'tasks-admin':'任务管理与 Excel 导入',sync:'问题同步','high-reasons':'高分归因','low-reasons':'低分归因',
+ board:'原评分看板',highlights:'课中高光',score:'打分'};
+let panel=null;
+function mayLeave(){
+ if(panel?.writing){toast('正在保存，请稍候再切换。');return false}
+ return !panel?.dirty||confirm('当前表单有未保存的修改，确定离开并放弃这些修改？')
+}
+function unmountPanel(){
+ if(panel)clearTimeout(panel.timer);
+ panel=null;document.body.classList.remove('panel-open');
+}
+function mountPanel(el,name){
+ guard();
+ if(!Object.hasOwn(panelNames,name))throw Error('无法识别的工作区。');
+ document.body.classList.add('panel-open');
+ el.innerHTML='<div class="card panel-message" role="status">正在加载'+e(panelNames[name])+'…</div>';
+ const frame=document.createElement('iframe'),message=el.firstElementChild;
+ frame.id='workspacePanel';frame.title=panelNames[name];frame.style.visibility='hidden';
+ frame.setAttribute('referrerpolicy','same-origin');
+ const view=panel={frame,name,dirty:false,writing:0};
+ view.fail=reason=>{
+  if(view!==panel)return;
+  clearTimeout(view.timer);frame.remove();
+  message.hidden=false;message.textContent=reason+' ';
+  const again=document.createElement('button');again.textContent='重新加载';again.onclick=()=>{if(mayLeave())draw()};message.appendChild(again);
+ };
+ view.ready=route=>{
+  if(view!==panel)return;
+  clearTimeout(view.timer);message.hidden=true;frame.style.visibility='visible';
+  frame.title=panelNames[route]||panelNames[name];
+ };
+ view.timer=setTimeout(()=>{if(view===panel&&!message.hidden) view.fail('加载超时，请检查网络后重试。')},45000);
+ frame.src='./index.html?panel=20261220-2#'+name;
+ el.appendChild(frame)
+}
+P.connectPanel=win=>{
+ const view=panel;
+ const valid=()=>!!view&&panel===view&&P.isAdmin()&&view.frame.isConnected&&view.frame.contentWindow===win;
+ if(!valid())return null;
+ const assert=()=>{if(!valid())throw Error('工作区已切换，请重新打开。')};
+ const client={};
+ const edits=/^(save|set|add|gen|delete|update|insert|start|manage|publish|cancel|syncApply|account)/;
+ for(const [key,method] of Object.entries(API)){
+  if(typeof method!=='function'||['signIn','signOut','onAuth','claim'].includes(key))continue;
+  const changes=edits.test(key);
+  client[key]=async(...args)=>{
+   assert();
+   if(!changes)return method(...args);
+   view.writing++;
+   try{
+    const session=await API.session();
+    assert();if(session?.user?.id!==uid)throw Error('请重新登录。');
+    const result=await method(...args);
+    if(valid()){
+     if(key==='saveConfig'||key==='saveScoreBundle')view.dirty=false;
+     if(key==='saveConfig')S.cfg=JSON.parse(JSON.stringify(args[0]));
+     // A committed mutation must not be retried just because a refresh failed.
+     try{await P.refreshData()}catch{if(valid()){state('数据待刷新',true);toast('操作已提交，请刷新查看最新记录。')}}
+    }
+    return result;
+   }finally{view.writing--}
+  }
+ }
+ client.claim=async()=>{
+  assert();const members=await API.members();assert();
+  return members.find(m=>m.user_id===uid&&m.active&&m.is_admin)||null
+ };
+ return {uid,valid,API:client,ready:view.ready,fail:view.fail,
+   edit(value){if(valid())view.dirty=!!value},
+   saved(){if(!valid())return;view.dirty=false;P.go('mine');toast('已保存，已返回我的待处理任务。')}
+ };
 };
+async function leaveWorkspace(id){
+ try{guard();if(!mayLeave())return;
+ if(dirty()&&!await P.persist()){if(id!=='logout'||!confirm('未同步的规划会丢失，仍然退出？'))return}
+ await host.legacy(id,active)}catch(err){toast(err.message||'无法打开原版页面')}
+}
+P.legacy=id=>{
+ if(!P.isAdmin())return;
+ if(id==='logout')return leaveWorkspace('logout');
+ if(id==='setup')return P.go('settings');
+ if(id==='tasks-mine')return P.go('grade');
+ if(Object.hasOwn(panelNames,id))return P.go(id==='mine'?'mylog':active,{panel:id})
+};
+
 P.feedbackCard=r=>'<h3>评分反馈</h3>'+(r.feedbacks||[]).map(f=>'<div class="note"><b>'+e(f.author_name)+' · '+e(P.beijing(f.created_at))+'</b><p style="white-space:pre-wrap">'+e(f.body)+'</p></div>').join('')+
  (s.members.some(m=>m.user_id===r.user_id&&m.compare_role==='regular')?'<label class="field">反馈给 '+e(P.who(r.user_id))+'<textarea id="feedbackMsg" maxlength="2000" rows="3"></textarea></label><button id="feedbackSend" class="tiny">发送反馈</button>':r.feedbacks?.length?'':'<p class="muted">暂无反馈</p>');
 P.bindFeedback=(el,r)=>{let b=$('feedbackSend');if(!b)return;b.onclick=async()=>{if(b.disabled)return;const body=$('feedbackMsg').value.trim();if(!body)return toast('请填写反馈');b.disabled=true;
@@ -95,14 +179,14 @@ P.pages.mine=P.pages.mylog=el=>{
  el.innerHTML=P.kpis([['待处理',pending.length+' 节课'],['我的评分',rows.length+' 份'],['已失效',expired.length+' 节课']])+'<div class="card"><div class="row between"><h3>'+(log?'我的评分':'我的待处理任务')+'</h3><button class="primary" id="openMine">'+(log?'查看或修改本期记录':'进入我的任务并打分')+' →</button></div>'+
  (log?table(['打分日','Class ID','级别','课型','总分','操作'],rows.map(r=>[e(r.scoreDay),e(r.course.class_id),e(r.course.level),e(r.course.lesson_type),e(r.total),'<button class="tiny" data-own="'+e(r.id)+'">查看</button>'])):table(['批次','Class ID','级别','课型','Lesson ID','状态'],pending.map(t=>[e(t.label),e(t.class_id),e(t.course.level),e(t.course.lesson_type),e(t.course.lesson),badge(t.status==='started'?'打分中':'待处理')]),'暂无分配给你的待处理任务'))+
  (expired.length?'<details><summary>已失效 · '+expired.length+' 节课</summary>'+table(['批次','Class ID','级别','课型'],expired.map(t=>[e(t.label),e(t.class_id),e(t.course.level),e(t.course.lesson_type)]))+'</details>':'')+'</div>';
- $('openMine').onclick=()=>P.legacy(log?'mine':'tasks-mine');
+ $('openMine').onclick=()=>log?P.go('mylog',{panel:'mine'}):P.go('grade');
  el.querySelectorAll('[data-own]').forEach(b=>b.onclick=()=>P.detail(b.dataset.own))
 };
-P.pages.settings=()=>P.legacy('setup');P.pages.grade=()=>P.legacy('tasks-mine');
+P.pages.settings=el=>mountPanel(el,'setup');P.pages.grade=el=>mountPanel(el,'tasks-mine');
 const counts=()=>{for(const x of document.querySelectorAll('[data-bcount]'))x.textContent=s.basket.length?' · '+s.basket.length:''};
 P.updateNav=counts;
 function draw(){
- P.close();document.body.classList.remove('navopen');
+ unmountPanel();P.close();document.body.classList.remove('navopen');
  guard();
  const admin=true,m=P.owner(),route=routes[active],{i,j,name,sub,desc,obj}=route;
  P.currentPage=active;
@@ -112,26 +196,27 @@ function draw(){
  $('path').textContent=name;$('leaf').textContent=obj[active];
  $('heading').innerHTML='<div><h1>'+e(active==='home'?'教学质量工作台':!admin?(m?.name||'')+' · '+obj[active]:name)+'</h1><p>'+e(active==='home'?''+P.today+'　·　综合查看执行、覆盖与质量，安排下一批任务。':desc)+'</p></div><div class="row">'+(history.length?'<button class="ghost tiny" id="last">← 返回上一页</button>':'')+(i===2||!i?menuBtn('basket','待分配清单<span data-bcount></span>')+menuBtn('assign','＋ 创建分配','primary'):admin&&i===1?'<button type="button" id="allTeamScores" class="primary">查看全员打分记录 →</button>':i===3?menuBtn('scoreRows','调整看课类型','primary'):i===4?menuBtn('retest','查看补看与复测'):i===5?menuBtn('scoreRows','查看评分明细'):'')+'</div>';
  if($('allTeamScores'))$('allTeamScores').onclick=()=>{if(P.isAdmin()){P.scoreReviewers.reset();P.go('scoreRows',{user_id:''})}};
- if($('last'))$('last').onclick=()=>{let prev=history.pop();active=prev.active;args=prev.args;draw();window.scrollTo?.(0,prev.y||0)};
+ if($('last'))$('last').onclick=()=>{if(!mayLeave())return;let prev=history.pop();active=prev.active;args=prev.args;draw();window.scrollTo?.(0,prev.y||0)};
  $('zones').hidden=i!==2;$('zones').innerHTML=i!==2?'':sub.map((o,k)=>menuBtn(Object.keys(o)[0],'<b>0'+(k+1)+'</b>'+labels[k],k===j?'active':'')).join('');
  $('tabbar').innerHTML=Object.entries(obj).map(([k,v])=>menuBtn(k,v+(k==='basket'?'<span data-bcount></span>':''),active===k?'active':'')).join('');
  $('tabbar').hidden=Object.keys(obj).length===1;
  const tab=$('tabbar').querySelector('.active');if(tab)$('tabbar').scrollLeft=Math.max(0,tab.offsetLeft-$('tabbar').offsetLeft-$('tabbar').clientWidth/2+tab.offsetWidth/2)||0;
  // Replace each content element so event handlers from a previous module cannot remain active.
  $('bodyPane').innerHTML='<section id="page" data-page="'+active+'"></section>';
- const el=$('page');try{P.pages[active](el,args)}catch(err){el.innerHTML='<div class="warn">当前页加载失败。'+e(err.message)+'</div>';console.error(err);P.lastError=err}
+ const el=$('page');try{if(args.panel)mountPanel(el,args.panel);else P.pages[active](el,args)}catch(err){el.innerHTML='<div class="warn">当前页加载失败。'+e(err.message)+'</div>';console.error(err);P.lastError=err}
  counts();
 }
 P.routes=routes;P.refresh=draw;P.go=(route,op={})=>{
  if(!Object.hasOwn(routes,route)||!P.isAdmin())return toast('当前视角无法访问该页面。');
- if(route==='settings'||route==='grade')return P.legacy(route==='settings'?'setup':'tasks-mine');
- if(route!==active||Object.keys(op).length){history.push({active,args,y:window.scrollY});if(history.length>40)history.shift()}active=route;args=op;draw();window.scrollTo?.(0,0)};
+ if(panel&&route===active&&!Object.keys(op).length&&!args.panel)return;
+ if(!mayLeave())return;
+ if(route!==active||args.panel||Object.keys(op).length){history.push({active,args,y:window.scrollY});if(history.length>40)history.shift()}active=route;args=op;draw();window.scrollTo?.(0,0)};
 document.addEventListener('click',ev=>{const t=ev.target.closest?.('[data-jump]');if(t)P.go(t.dataset.jump,t.dataset.mode?{mode:t.dataset.mode,month:P.today.slice(0,7)}:{})});
 $('dismiss').onclick=close;$('veil').onclick=ev=>{if(ev.target===$('veil'))close()};
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){close();document.body.classList.remove('navopen')}if(ev.key==='Tab'&&!$('veil').hidden){const a=Array.from($('sheet').querySelectorAll('button,input,select,textarea,summary')).filter(t=>!t.disabled&&t.offsetParent);if(ev.shiftKey&&document.activeElement===a[0]){ev.preventDefault();a.at(-1)?.focus()}else if(!ev.shiftKey&&document.activeElement===a.at(-1)){ev.preventDefault();a[0]?.focus()}}});
 $('menu').onclick=()=>document.body.classList.toggle('navopen');$('navscrim').onclick=()=>document.body.classList.remove('navopen');
 
-$('reload').onclick=async()=>{if(!loaded)return location.reload();if(!dirty()||await P.persist())location.reload();else if(confirm('当前窗口的修改未保存。放弃这些修改并读取服务器版本？')){loaded=false;location.reload()}};
-$('signOut').onclick=()=>P.legacy('logout');$('openOriginal').onclick=()=>P.legacy('tasks-admin');
+$('reload').onclick=async()=>{if(!mayLeave())return;if(panel)panel.dirty=false;if(!loaded)return location.reload();if(!dirty()||await P.persist())location.reload();else if(confirm('当前窗口的修改未保存。放弃这些修改并读取服务器版本？')){loaded=false;location.reload()}};
+$('signOut').onclick=()=>P.legacy('logout');$('openOriginal').onclick=()=>leaveWorkspace('tasks-admin');
 try{await P.refreshData();draw()}catch(err){P.lastError=err;unavailable(err)}
 })();
