@@ -1,0 +1,137 @@
+(async function(){
+'use strict';
+const s=P.s,$=id=>document.getElementById(id),{e,table,badge,drawer,close,toast}=P;
+const icons=['M3 11L12 3L21 11V21H15V14H9V21H3Z','M3 5H21V18H3ZM9 21H15M12 18V21M7 11L10 14L16 8','M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z','M4 4V20H21M8 16V12M13 16V5M18 16V9','M5 3H19Q21 3 21 5V16Q21 18 19 18H10L4 22V18H3V5Q3 3 5 3ZM12 7V10M12 14V14.1','M20 9A8.5 8.5 0 1 0 20 15M20 4V9H15M8 12L11 15L16 10','M4 6H9M13 6H20M4 12H13M17 12H20M4 18H6M10 18H20M13 6A2 2 0 1 1 9 6A2 2 0 1 1 13 6M17 12A2 2 0 1 1 13 12A2 2 0 1 1 17 12M10 18A2 2 0 1 1 6 18A2 2 0 1 1 10 18'];
+const icon=i=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[i]+'"/></svg>';
+const groups=[
+ ['管理员首页','',{home:'今日概览'}],
+ ['我的工作台','个人工作台只处理分配给本人的任务。',{mine:'我的任务',grade:'打分',mylog:'我的记录'}],
+ ['分配与覆盖','从已观察课堂出发，检查批次执行情况，再规划下一次看课。',{overview:'看课总览',trial:'体验课覆盖',formal:'正式课覆盖',lessons:'Lesson ID 覆盖',details:'看课明细'},{execution:'执行总览',batches:'批次记录',people:'打分人执行',tasks:'任务明细'},{calendar:'规划与日历',pool:'完课池',basket:'待分配清单',assign:'智能分配',drafts:'分配方案与发布'},{retest:'补看与复测'}],
+ ['分数看板','按完课时间观察质量。常规看课计入对比，上线跟踪打分和试打分分别查看。',{scores:'分数总览',scoreLevels:'分级与课型',dimensions:'八个维度',versions:'版本对比',testing:'上线跟踪打分',scoreRows:'评分明细与标记',archive:'历史存档'}],
+ ['亮点与问题','从课堂证据追踪亮点与问题。产研处理进度由 Lark 问题反馈池管理。',{quality:'质量概览',moments:'课中高光',high:'高分原因',low:'低分原因',issues:'问题记录',sync:'问题同步'}],
+ ['复评与校准','复评用于拉齐标准，试打分用于练习。两类记录都与正式 TQA 对比分开。',{review:'复评任务',alignment:'评分一致性',practice:'试打分'}],
+ ['设置','管理成员权限、评分一致性目标和专家复评规则。',{settings:'设置'}]
+];
+const labels=['看课与覆盖','下发与执行','规划与分配','补看与复测'], routes={};
+groups.forEach(([name,desc,...sub],i)=>sub.forEach((obj,j)=>Object.keys(obj).forEach(r=>routes[r]={i,j,name,desc,obj,sub})));
+let active='home',args={},history=[];
+const menuBtn=(dest,name,cls='')=>'<button type="button" data-jump="'+dest+'" class="'+cls+'">'+name+'</button>';
+
+const state=(msg,error=false)=>{$('saveState').textContent=msg;$('saveState').classList.toggle('problem',error)};
+function unavailable(err){
+ close();$('sideNav').innerHTML='';$('heading').innerHTML='';$('tabbar').innerHTML='';$('zones').innerHTML='';
+ $('bodyPane').innerHTML='<section class="card"><h2>未能打开管理工作区</h2><p>'+e(err?.message||'请从已登录的管理员首页进入。')+'</p><div class="row"><a target="_top" href="./#board">进入原版管理</a>　<a target="_top" href="./#manage">返回管理员首页</a><button id="retry">重新载入</button></div></section>';
+ $('retry').onclick=()=>location.reload();state('请重新登录或刷新',true)
+}
+if(parent===window||!parent.TQALive?.API?.sb||!parent.TQAShell)return unavailable();
+const {API,S}=parent.TQALive,uid=S.uid,sb=API.sb,host=parent.TQAShell,D=window.TQAPlanData;
+P.isAdmin=()=>!!uid&&host.active(uid)&&(!s.me||uid===s.me);
+P.isWorkbench=()=>false;
+function guard(){if(!P.isAdmin())throw Error('管理员登录状态已变化，请刷新页面。')}
+P.visibleStatus=t=>t.status;
+P.beijing=v=>{if(!v)return '';let str=String(v).replace(' ','T');if(/[zZ]$|[+-]\d\d:?\d\d$/.test(str)&&Number.isFinite(Date.parse(str)))str=new Date(Date.parse(str)+28800000).toISOString();return str.slice(0,16).replace('T',' ')};
+P.replay=c=>{guard();try{const u=new URL(c.url);if(!/^https?:$/.test(u.protocol)||u.username||u.password)throw Error();window.open(u.href,'_blank','noopener,noreferrer')}catch{toast('该课堂没有可用的回放链接。')}};
+async function checked(req){const {data,error}=await req;guard();if(error)throw Object.assign(Error(error.message||'读取失败，请刷新。'),{code:error.code});return data}
+P.rpc=async(name,args)=>{guard();return checked(sb.rpc(name,args))};
+P.previewBatch=p=>P.rpc('preview_scoring_batch_v21',p);
+P.publishBatch=(p,tracking)=>P.rpc('tqa_publish_plan_v21',{...p,p_tracking:!!tracking,p_expected_rev:rev});
+async function list(name,order){const out=[];for(let i=0;;i+=500){const rows=await checked(sb.from(name).select('*').order(order).range(i,i+499));out.push(...rows);if(rows.length<500)return out}}
+let loaded=false,seq=0,rev=0,base='',saving=Promise.resolve(),timer,conflict=false;
+const snapshot=()=>JSON.stringify(D.pack(s));
+const dirty=()=>loaded&&base!==snapshot();
+P.refreshData=async()=>{
+ guard();const n=++seq,initial=!loaded;
+ const [data,changes,tracking,plans]=await Promise.all([window.loadTQAData(sb,uid),list('tqa_rating_changes_v21','rev'),list('tqa_tracking_batches_v21','batch_id'),initial?list('tqa_planning_v21','id'):[]]);
+ guard();if(n!==seq)throw Error('数据更新中，请稍后重试。');
+ const month=s.month||data.month,tracked=new Set(tracking.map(x=>x.batch_id)),byScore=new Map(data.scores.map(r=>[r.id,r]));
+ for(const t of data.tasks){if(tracked.has(t.batch_id)){t.purpose='test';const r=byScore.get(t.score_id);if(r&&r.kind!=='practice')r.kind='test'}}
+ for(const change of changes){
+  const r=byScore.get(change.score_id);if(!r)continue;
+  r.changeRev=change.rev;
+  if(r.kind!=='practice')r.kind=change.new_type==='test'?'test':'regular';
+  const at=P.beijing(change.changed_at);
+  r.history.push({at,day:at.slice(0,10),by:data.members.find(x=>x.user_id===change.actor)?.name||'管理员',from:change.old_type,to:change.new_type,reason:change.reason,note:change.reason})
+ }
+ for(const t of data.tasks)t.purpose=byScore.get(t.score_id)?.kind||t.purpose;
+ Object.assign(s,data,{month,export:data.cfg?.export||{},logs:s.logs||[]});
+ P.today=data.today;
+ const d=new Date(P.today+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+((5-d.getUTCDay()+7)%7));P.next=d.toISOString().slice(0,10);
+ if(initial){
+  const row=plans[0],empty=D.empty();for(const k of Object.keys(empty))s[k]=row?.payload?.[k]??empty[k];
+  rev=row?.rev||0;base=snapshot();loaded=true;state('已同步')
+ }
+ $('asof').textContent='读取于 '+P.beijing(data.serverNow);return true
+};
+P.persist=()=>{
+ clearTimeout(timer);
+ const run=async()=>{
+  if(!loaded||!P.isAdmin()||conflict)return false;
+  const value=snapshot();if(value===base){state('已同步');return true}
+  state('保存中…');
+  try{
+   const n=await P.rpc('tqa_save_planning_v21',{p_rev:rev,p_payload:JSON.parse(value)});
+   if(+n!==+rev+1)throw Error('无法确认规划的保存版本，请刷新核对。');
+   rev=+n;base=value;state('已同步');return true
+  }catch(err){conflict=err.code==='40001';state(conflict?'版本冲突，请刷新':'未保存，请重试',true);toast(err.message||'保存失败');return false}
+ };
+ saving=saving.then(run,run);return saving
+};
+P.delaySave=()=>{if(!loaded)return;clearTimeout(timer);if(dirty())state('等待保存');timer=setTimeout(()=>P.persist(),400)};
+window.addEventListener('beforeunload',ev=>{if(dirty()){ev.preventDefault();ev.returnValue=''}});
+P.legacy=async id=>{
+ try{guard();if(dirty()&&!await P.persist()){if(id!=='logout'||!confirm('未同步的规划会丢失，仍然退出？'))return}
+ await host.legacy(id,active)}catch(err){toast(err.message||'无法打开原版页面')}
+};
+P.feedbackCard=r=>'<h3>评分反馈</h3>'+(r.feedbacks||[]).map(f=>'<div class="note"><b>'+e(f.author_name)+' · '+e(P.beijing(f.created_at))+'</b><p style="white-space:pre-wrap">'+e(f.body)+'</p></div>').join('')+
+ (s.members.some(m=>m.user_id===r.user_id&&m.compare_role==='regular')?'<label class="field">反馈给 '+e(P.who(r.user_id))+'<textarea id="feedbackMsg" maxlength="2000" rows="3"></textarea></label><button id="feedbackSend" class="tiny">发送反馈</button>':r.feedbacks?.length?'':'<p class="muted">暂无反馈</p>');
+P.bindFeedback=(el,r)=>{let b=$('feedbackSend');if(!b)return;b.onclick=async()=>{if(b.disabled)return;const body=$('feedbackMsg').value.trim();if(!body)return toast('请填写反馈');b.disabled=true;
+ try{await P.rpc('add_score_feedback_v21',{p_score:r.id,p_body:body})}catch(err){b.disabled=false;return toast(err.message)}
+ if(b.isConnected)close();try{await P.refreshData();P.refresh();toast('已发送反馈')}catch{toast('已发送，请刷新查看。')}
+}};
+
+P.pages.mine=P.pages.mylog=el=>{
+ const mine=s.tasks.filter(t=>t.assigned_to===uid),rows=s.scores.filter(r=>r.user_id===uid),pending=mine.filter(t=>['pending','started'].includes(t.status)),expired=mine.filter(t=>t.status==='expired');
+ const log=active==='mylog';
+ el.innerHTML=P.kpis([['待处理',pending.length+' 节课'],['我的评分',rows.length+' 份'],['已失效',expired.length+' 节课']])+'<div class="card"><div class="row between"><h3>'+(log?'我的评分':'我的待处理任务')+'</h3><button class="primary" id="openMine">'+(log?'查看或修改本期记录':'进入我的任务并打分')+' →</button></div>'+
+ (log?table(['打分日','Class ID','级别','课型','总分','操作'],rows.map(r=>[e(r.scoreDay),e(r.course.class_id),e(r.course.level),e(r.course.lesson_type),e(r.total),'<button class="tiny" data-own="'+e(r.id)+'">查看</button>'])):table(['批次','Class ID','级别','课型','Lesson ID','状态'],pending.map(t=>[e(t.label),e(t.class_id),e(t.course.level),e(t.course.lesson_type),e(t.course.lesson),badge(t.status==='started'?'打分中':'待处理')]),'暂无分配给你的待处理任务'))+
+ (expired.length?'<details><summary>已失效 · '+expired.length+' 节课</summary>'+table(['批次','Class ID','级别','课型'],expired.map(t=>[e(t.label),e(t.class_id),e(t.course.level),e(t.course.lesson_type)]))+'</details>':'')+'</div>';
+ $('openMine').onclick=()=>P.legacy(log?'mine':'tasks-mine');
+ el.querySelectorAll('[data-own]').forEach(b=>b.onclick=()=>P.detail(b.dataset.own))
+};
+P.pages.settings=()=>P.legacy('setup');P.pages.grade=()=>P.legacy('tasks-mine');
+const counts=()=>{for(const x of document.querySelectorAll('[data-bcount]'))x.textContent=s.basket.length?' · '+s.basket.length:''};
+P.updateNav=counts;
+function draw(){
+ P.close();document.body.classList.remove('navopen');
+ guard();
+ const admin=true,m=P.owner(),route=routes[active],{i,j,name,sub,desc,obj}=route;
+ P.currentPage=active;
+ $('sf').innerHTML='<div class="persona"><span class="avatar">管</span><div>'+e(m?.name||'管理员')+'<small>管理员</small></div></div>';
+ if(admin)$('sideNav').innerHTML=groups.map(([a,b,g],k)=>(k===1?'<div class="navlabel">看课工作</div>':k===3?'<div class="navlabel">分析与校准</div>':k===6?'<div class="navlabel">管理</div>':'')+menuBtn(Object.keys(g)[0],icon(k)+a,i===k?'active':'')).join('');
+
+ $('path').textContent=name;$('leaf').textContent=obj[active];
+ $('heading').innerHTML='<div><h1>'+e(active==='home'?'教学质量工作台':!admin?(m?.name||'')+' · '+obj[active]:name)+'</h1><p>'+e(active==='home'?''+P.today+'　·　综合查看执行、覆盖与质量，安排下一批任务。':desc)+'</p></div><div class="row">'+(history.length?'<button class="ghost tiny" id="last">← 返回上一页</button>':'')+(i===2||!i?menuBtn('basket','待分配清单<span data-bcount></span>')+menuBtn('assign','＋ 创建分配','primary'):admin&&i===1?'<button type="button" id="allTeamScores" class="primary">查看全员打分记录 →</button>':i===3?menuBtn('scoreRows','调整看课类型','primary'):i===4?menuBtn('retest','查看补看与复测'):i===5?menuBtn('scoreRows','查看评分明细'):'')+'</div>';
+ if($('allTeamScores'))$('allTeamScores').onclick=()=>{if(P.isAdmin()){P.scoreReviewers.reset();P.go('scoreRows',{user_id:''})}};
+ if($('last'))$('last').onclick=()=>{let prev=history.pop();active=prev.active;args=prev.args;draw();window.scrollTo?.(0,prev.y||0)};
+ $('zones').hidden=i!==2;$('zones').innerHTML=i!==2?'':sub.map((o,k)=>menuBtn(Object.keys(o)[0],'<b>0'+(k+1)+'</b>'+labels[k],k===j?'active':'')).join('');
+ $('tabbar').innerHTML=Object.entries(obj).map(([k,v])=>menuBtn(k,v+(k==='basket'?'<span data-bcount></span>':''),active===k?'active':'')).join('');
+ $('tabbar').hidden=Object.keys(obj).length===1;
+ const tab=$('tabbar').querySelector('.active');if(tab)$('tabbar').scrollLeft=Math.max(0,tab.offsetLeft-$('tabbar').offsetLeft-$('tabbar').clientWidth/2+tab.offsetWidth/2)||0;
+ // Replace each content element so event handlers from a previous module cannot remain active.
+ $('bodyPane').innerHTML='<section id="page" data-page="'+active+'"></section>';
+ const el=$('page');try{P.pages[active](el,args)}catch(err){el.innerHTML='<div class="warn">当前页加载失败。'+e(err.message)+'</div>';console.error(err);P.lastError=err}
+ counts();
+}
+P.routes=routes;P.refresh=draw;P.go=(route,op={})=>{
+ if(!Object.hasOwn(routes,route)||!P.isAdmin())return toast('当前视角无法访问该页面。');
+ if(route==='settings'||route==='grade')return P.legacy(route==='settings'?'setup':'tasks-mine');
+ if(route!==active||Object.keys(op).length){history.push({active,args,y:window.scrollY});if(history.length>40)history.shift()}active=route;args=op;draw();window.scrollTo?.(0,0)};
+document.addEventListener('click',ev=>{const t=ev.target.closest?.('[data-jump]');if(t)P.go(t.dataset.jump,t.dataset.mode?{mode:t.dataset.mode,month:P.today.slice(0,7)}:{})});
+$('dismiss').onclick=close;$('veil').onclick=ev=>{if(ev.target===$('veil'))close()};
+document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){close();document.body.classList.remove('navopen')}if(ev.key==='Tab'&&!$('veil').hidden){const a=Array.from($('sheet').querySelectorAll('button,input,select,textarea,summary')).filter(t=>!t.disabled&&t.offsetParent);if(ev.shiftKey&&document.activeElement===a[0]){ev.preventDefault();a.at(-1)?.focus()}else if(!ev.shiftKey&&document.activeElement===a.at(-1)){ev.preventDefault();a[0]?.focus()}}});
+$('menu').onclick=()=>document.body.classList.toggle('navopen');$('navscrim').onclick=()=>document.body.classList.remove('navopen');
+
+$('reload').onclick=async()=>{if(!loaded)return location.reload();if(!dirty()||await P.persist())location.reload();else if(confirm('当前窗口的修改未保存。放弃这些修改并读取服务器版本？')){loaded=false;location.reload()}};
+$('signOut').onclick=()=>P.legacy('logout');$('openOriginal').onclick=()=>P.legacy('tasks-admin');
+try{await P.refreshData();draw()}catch(err){P.lastError=err;unavailable(err)}
+})();

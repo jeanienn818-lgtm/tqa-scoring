@@ -49,6 +49,8 @@ function makeApi(){
   const un = async p => { const {data,error} = await p; if(error) throw error; return data; };
   const pageAll = async mk => { const out=[]; for(let f=0;;f+=1000){ const d=await un(mk().range(f,f+999)); out.push(...d); if(d.length<1000) break; } return out; };
   return {
+    sb,
+    saveScoreBundle: params => un(sb.rpc('save_score_bundle_v21', params)),
     session: async()=> (await sb.auth.getSession()).data.session,
     onAuth: cb => sb.auth.onAuthStateChange((ev,s)=>cb(ev,s)),
     signIn: (email,password)=> un(sb.auth.signInWithPassword({email,password})),
@@ -68,6 +70,10 @@ function makeApi(){
     deleteMember: email => un(sb.from('members').delete().eq('email',email)),
     config: async()=> { const d=await un(sb.from('app_config_v21').select('data').eq('id',1).maybeSingle()); return d?d.data:{}; },
     saveConfig: data => un(sb.from('app_config_v21').update({data,updated_at:new Date().toISOString()}).eq('id',1).select()),
+    trackingInfo: () => Promise.all([
+      pageAll(()=>sb.from('tqa_tracking_batches_v21').select('batch_id').order('batch_id')),
+      pageAll(()=>sb.from('tqa_rating_changes_v21').select('rev,score_id,new_type').order('rev'))
+    ]),
     scoringTasks: () => un(sb.rpc('list_scoring_tasks_v21')),
     previewScoringBatch: p => un(sb.rpc('preview_scoring_batch_v21',p)),
     publishScoringBatch: p => un(sb.rpc('publish_scoring_batch_v21',p)),
@@ -104,7 +110,7 @@ function fromDb(r){ return { id:r.id, user_id:r.user_id, import_role:r.import_ro
   camera:r.camera, url:r.url, s:r.s?r.s.map(Number):Array(8).fill(null), archived:!r.s,
   total:r.total==null?null:Number(r.total), hl:r.hl, issues:r.issues, sugg:r.sugg, rubric:r.rubric||null,
   reasons:Array.isArray(r.reasons)?r.reasons.slice(0,8).concat(Array(8).fill(null)).slice(0,8):Array(8).fill(null),
-  highlights:Array.isArray(r.highlights_v21)?r.highlights_v21:[], lessonType:r.lesson_type_v21||'',
+  highlights:Array.isArray(r.highlights_v21)?r.highlights_v21:[], lessonType:r.lesson_type_v21||'', scorerNote:r.scorer_note_v21||'',
   reasonEvidence:r.reason_evidence&&typeof r.reason_evidence==='object'?r.reason_evidence:{},
   createdAt:r.source==='首批导入'?null:r.created_at, updatedAt:r.updated_at }; }
 function errMsg(e){ if(e&&e.friendly) return e.message; const m=(e&&(e.message||e.error_description))||'';
@@ -131,8 +137,13 @@ function route(){
   const show=!signedOut&&!denied&&!gate;
   document.querySelectorAll('[data-view]').forEach(el=>el.hidden=!show||el.dataset.view!==v);
   document.querySelectorAll('.tabs a').forEach(a=>{ if(a.dataset.v===v) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
-  if(!show) return;
-  if(v==='tasks-mine') U.renderTasks(false); if(v==='tasks-admin') U.renderTasks(true); if(v==='highlights') U.renderHighlightsBoard(); if(v==='mine') renderMine(); if(v==='review') renderReview(); if(v==='sync') loadSync(); if(v==='low-reasons'||v==='high-reasons') renderReasonBoard(v); if(v==='board') renderBoard(); if(v==='setup') renderSetup();
+  if(!show){window.TQAShell?.route(S);return;}
+  if(v==='tasks-mine') U.renderTasks(false); if(v==='tasks-admin') U.renderTasks(true); if(v==='highlights') U.renderHighlightsBoard(); if(v==='mine'){
+    const user=S.uid;
+    renderMine();
+    U.refreshTasks().then(()=>{ if(user===S.uid&&location.hash==='#mine')renderMine(); });
+  } if(v==='review') renderReview(); if(v==='sync') loadSync(); if(v==='low-reasons'||v==='high-reasons') renderReasonBoard(v); if(v==='board') renderBoard(); if(v==='setup') renderSetup();
+  window.TQAShell?.route(S);
 }
 window.addEventListener('hashchange',route);
 
@@ -145,7 +156,7 @@ function reasonItemsOf(r,i){
 }
 function renderReasonInputs(w,i){
   const items=S.reasonItems[i]||[newReasonItem()];
-  w.querySelector('.why-fields').innerHTML=items.map((item,j)=>`<div class="reason-line" data-reason-line="${j}"><span class="hint">${j+1}.</span><input type="text" data-rfield="start" data-dim="${i}" data-entry="${j}" inputmode="numeric" placeholder="开始 03:10" aria-label="开始时间" maxlength="8" value="${esc(item.start)}"><span>–</span><input type="text" data-rfield="end" data-dim="${i}" data-entry="${j}" inputmode="numeric" placeholder="结束 03:25" aria-label="结束时间" maxlength="8" value="${esc(item.end)}"><input type="text" data-rfield="text" data-dim="${i}" data-entry="${j}" ${j===0?`id="why-${i}"`:''} maxlength="300" placeholder="老师做了什么、学生如何回应、为何支持此分数" aria-label="原因描述" value="${esc(item.text)}"><select data-rfield="root" data-dim="${i}" data-entry="${j}" aria-label="原因归因"><option value="">选择归因</option>${ROOTS.map(root=>`<option value="${root}" ${item.root===root?'selected':''}>${root}</option>`).join('')}</select>${j>0?`<button class="btn sm" type="button" data-remove-reason="${j}" data-dim="${i}">删除</button>`:''}</div>`).join('')+`<button class="linkbtn" type="button" data-add-reason="${i}">＋ 添加一条原因</button>`;
+  w.querySelector('.why-fields').innerHTML=items.map((item,j)=>`<div class="reason-line" data-reason-line="${j}"><span class="hint">${j+1}.</span><input type="text" data-rfield="start" data-dim="${i}" data-entry="${j}" placeholder="开始 03:10" aria-label="开始时间" maxlength="8" value="${esc(item.start)}"><span>–</span><input type="text" data-rfield="end" data-dim="${i}" data-entry="${j}" placeholder="结束 03:25" aria-label="结束时间" maxlength="8" value="${esc(item.end)}"><input type="text" data-rfield="text" data-dim="${i}" data-entry="${j}" ${j===0?`id="why-${i}"`:''} maxlength="300" placeholder="老师做了什么、学生如何回应、为何支持此分数" aria-label="原因描述" value="${esc(item.text)}"><select data-rfield="root" data-dim="${i}" data-entry="${j}" aria-label="原因归因"><option value="">选择归因</option>${ROOTS.map(root=>`<option value="${root}" ${item.root===root?'selected':''}>${root}</option>`).join('')}</select>${j>0?`<button class="btn sm" type="button" data-remove-reason="${j}" data-dim="${i}">删除</button>`:''}</div>`).join('')+`<button class="linkbtn" type="button" data-add-reason="${i}">＋ 添加一条原因</button>`;
   w.dataset.reasonReady='1';
 }
 function buildDims(){
@@ -154,7 +165,7 @@ function buildDims(){
     const el=document.createElement('div'); el.className='dim';
     el.innerHTML=`<div><div class="dn">${esc(d.n)}<small>${Math.round(d.w*100)}%</small></div><div class="dq">${esc(d.q)}</div></div>
       <div class="scale" role="group" aria-label="${esc(d.n)} 分数">${[1,2,3,4,5,6,7,8,9,10].map(v=>`<button type="button" data-d="${i}" data-v="${v}" aria-pressed="false">${v}</button>`).join('')}</div>
-      <details open><summary>快速指南 · ${esc(GUIDE_KEYS[i])}</summary><div class="guide">
+      <details><summary>快速指南 · ${esc(GUIDE_KEYS[i])}</summary><div class="guide">
         <div style="grid-column:1/-1">${['10','9','7–8','5–6','3–4','1–2'].map((label,j)=>`<div class="band"><b>${label}</b><span>${esc(QUICK[i*6+j])}</span></div>`).join('')}</div>
       </div></details>
       <details><summary>该维度完整标准 · 检查项与分档</summary><div class="guide">
@@ -223,16 +234,51 @@ function fillTeachers(sel, cur){
   sel.innerHTML=list.map(t=>`<option>${esc(t)}</option>`).join('')+'<option value="">其他 / 未知</option>';
   if(cur!=null) sel.value=cur;
 }
+function refreshReplay(){
+  const url=safeUrl($('#f-url').value.trim()), link=$('#scoreReplay');
+  link.hidden=!url;
+  if(url)link.href=url;else link.removeAttribute('href');
+}
+function normalizeTime(s){return (s||'').normalize('NFKC').replace(/[：﹕∶]/g,':').trim();}
+function issueTimes(value){
+  const [start,end]=normalizeTime(value).split(/\s*(?:[-–—~～]|至)\s*/);
+  return {start:start||'',end:end||'',originalTime:value||''};
+}
+function setupScorePage(){
+  $('#dims').before($('#rules'));
+  $('#taskHint').insertAdjacentHTML('afterend',`<a class="btn primary" id="scoreReplay" hidden target="_blank" rel="noopener noreferrer">${U.t('查看回放','View replay')} ↗</a>`);
+  $('#f-url').addEventListener('input',refreshReplay);
+  $('#classroomHighlights').insertAdjacentHTML('afterend',`<div class="card"><h2><label for="f-note">${U.t('备注（选填）','Notes (optional)')}</label></h2><textarea rows="3" maxlength="2000" id="f-note"></textarea></div>`);
+  const tip=U.t('请用英文输入法填写起止时间，例如 03:10 至 03:25。中文冒号和全角数字会自动转换。','Enter a start and end time, e.g. 03:10 to 03:25. Full-width digits and colons are converted automatically.');
+  for(const selector of ['#dims h2','#issueRows','#highlightRows']){
+    $(selector).insertAdjacentHTML(selector==='#dims h2'?'afterend':'beforebegin',`<p class="hint">${tip}</p>`);
+  }
+  function toEnglish(e){
+    const el=e.target;
+    if(e.isComposing||!el.matches?.('[data-rfield="start"],[data-rfield="end"],[data-f="start"],[data-f="end"],[data-hf="start"],[data-hf="end"]'))return;
+    const v=normalizeTime(el.value);
+    if(v!==el.value){const pos=el.selectionStart;el.value=v;el.setSelectionRange(pos,pos);}
+    if(el.dataset.rfield){
+      const row=S.reasonItems?.[el.dataset.dim]?.[el.dataset.entry];if(row)row[el.dataset.rfield]=v;
+    }
+  }
+  for(const ev of ['input','change','compositionend','blur'])$('#form').addEventListener(ev,toEnglish,true);
+}
+function collapseGuides(){
+  document.querySelectorAll('#dims details,#rules').forEach(d=>d.open=false);
+}
 function syncCompletionDate(){
   const completed=$('#f-done').value==='完课', input=$('#f-completion-date');
   input.disabled=!completed; input.required=completed; $('#completionDateRequired').hidden=!completed;
   if(!completed) input.value='';
+  else if(!input.value&&input.dataset.assignedDate) input.value=input.dataset.assignedDate;
 }
 function resetForm(keepCourse){
   U.setHighlights([]); if(!keepCourse) U.clearTask();
+  $('#f-note').value=''; S.editVersion=null; collapseGuides();
   S.editing=null; S.scores=Array(8).fill(null); S.reasonKeys=reasonTieKeys(); if(!keepCourse){ S.fromTask=null; $('#taskHint').hidden=true; }
   if(!keepCourse){ ['f-lesson','f-class','f-country','f-url','f-completion-date','f-version'].forEach(id=>$('#'+id).value=''); $('#f-date').value=today(); }
-  syncCompletionDate();
+  syncCompletionDate();refreshReplay();
   ['f-issues','f-sugg'].forEach(id=>$('#'+id).value=''); $('#legacyBox').hidden=true;
   S.reasons=Array(8).fill(''); S.reasonEvidence={}; S.reasonItems=Array.from({length:8},()=>[newReasonItem()]); S.originalReasonState=null; S.issueRows=[]; renderIssueRows();
   document.querySelectorAll('.why').forEach(w=>{ w.classList.remove('miss'); delete w.dataset.open; delete w.dataset.reasonReady; });
@@ -240,20 +286,25 @@ function resetForm(keepCourse){
   paintScores();
 }
 function loadIntoForm(r){
-  if(r.rubric!==RUBRIC){ toast('历史评分仅供查看'); return; }
+  if(!U.canEditScore(r)){ toast(U.t('该评分仅供查看','This score is read-only')); return; }
   U.clearTask(); S.fromTask=null; $('#taskHint').hidden=true; U.setHighlights(r.highlights||[]);
   S.reasonKeys=reasonTieKeys();
+  S.editVersion=r.updatedAt||null;
+  $('#f-note').value=r.scorerNote||'';
+  collapseGuides();
   S.editing=r.id; $('#f-date').value=r.date||''; $('#f-type').value=r.type||'体验课'; $('#f-level').value=r.level||'Lv1';
   $('#f-lesson').value=r.lesson||''; $('#f-class').value=r.classId||''; fillTeachers($('#f-teacher'),r.teacher||'');
   $('#f-country').value=r.country||''; $('#f-done').value=r.done||'完课'; $('#f-completion-date').value=r.completionDate||'';
-  $('#f-version').value=r.courseVersion||''; syncCompletionDate(); $('#f-cam').value=r.camera||'开'; $('#f-url').value=r.url||'';
+  $('#f-version').value=r.courseVersion||''; syncCompletionDate(); $('#f-cam').value=r.camera||'开'; $('#f-url').value=r.url||''; refreshReplay();
+  const assignment=U.taskFor(r);
+  if(assignment)U.lockTask(assignment);
   $('#f-issues').value=r.issues||''; $('#legacyBox').hidden=!r.issues; $('#f-sugg').value=r.sugg||'';
   S.reasons=(r.reasons||[]).map(x=>x||''); while(S.reasons.length<8) S.reasons.push('');
   S.reasonEvidence=JSON.parse(JSON.stringify(r.reasonEvidence||{}));
   S.reasonItems=Array.from({length:8},(_,i)=>reasonItemsOf(r,i).length?reasonItemsOf(r,i):[newReasonItem()]);
   S.originalReasonState={reasons:S.reasons.slice(),scores:(r.s||[]).slice(),items:JSON.parse(JSON.stringify(S.reasonItems))};
   document.querySelectorAll('.why').forEach(w=>{ delete w.dataset.reasonReady; delete w.dataset.open; });
-  S.issueRows=(S.issuesBy[r.id]||[]).map(x=>({id:x.id,time:x.time||'',description:x.description||'',root:x.root,priority:x.priority,status:x.status}));
+  S.issueRows=(S.issuesBy[r.id]||[]).map(x=>({id:x.id,...issueTimes(x.time),time:x.time||'',description:x.description||'',root:x.root,priority:x.priority,status:x.status}));
   renderIssueRows();
   S.scores=(r.s||[]).slice(0,8).map(v=>typeof v==='number'?v:null); while(S.scores.length<8) S.scores.push(null);
   $('#formTitle').textContent='编辑记录 · Class '+(r.classId||''); $('#btnCancelEdit').hidden=false; $('#btnSave').textContent='保存修改'; $('#dupHint').hidden=true;
@@ -264,11 +315,16 @@ function checkDup(){
   const hit=c&&S.mine.find(r=>r.classId===c&&r.rubric===RUBRIC&&r.id!==S.editing);
   if(!hit){ h.hidden=true; return null; }
   h.hidden=false; h.innerHTML=`你已经给 Class ${esc(c)} 打过分（${esc(hit.date)}，总分 ${f1(hit.total)}）。<button class="btn sm" type="button" id="dupEdit">编辑那条记录</button>`;
+  $('#dupEdit').hidden=!U.canEditScore(hit);
   $('#dupEdit').onclick=()=>loadIntoForm(hit); return hit;
 }
 async function saveForm(e){
   e.preventDefault();
   if(!API||!S.member){ toast('请先登录'); return; }
+  if($('#btnSave').disabled)return;
+  if(S.editing&&!U.canEditScore(S.mine.find(r=>r.id===S.editing))){
+    toast(U.t('仅可修改本人当前有效的打分','You can only edit your own active scores'));return;
+  }
   const date=$('#f-date').value, lesson=$('#f-lesson').value.trim(), cls=$('#f-class').value.trim();
   const miss=[]; if(!date) miss.push('看课日期'); if(!lesson) miss.push('Lesson ID'); if(!cls) miss.push('Class ID');
   if($('#f-done').value==='完课'&&!$('#f-completion-date').value) miss.push('完课日期');
@@ -312,6 +368,15 @@ async function saveForm(e){
   readIssueRows();
   const iss=S.issueRows.filter(x=>(x.description||'').trim()||(x.time||'').trim());
   if(iss.some(x=>!(x.description||'').trim())){ toast('有问题只填了时间点，请补上问题描述或删掉这一行'); return; }
+  for(const x of iss){
+    const old=(S.issuesBy[S.editing]||[]).find(v=>v.id===x.id);
+    if(old&&(old.time||'')===x.time&&old.description===x.description.trim())continue;
+    if(!validVideoRange(x.start,x.end)){
+      toast(U.t('请为问题填写有效的起止时间，例如 03:10 至 03:25','Enter a valid time range for the issue, e.g. 03:10 to 03:25'));
+      $('#issueRows').querySelector(`[data-k="${S.issueRows.indexOf(x)}"] [data-f="start"]`)?.focus();
+      return;
+    }
+  }
   if(!S.editing && checkDup()){ toast('这节课你已打过分，请编辑原记录'); return; }
   const highlights=U.readHighlights(); if(highlights===null) return;
   const row={date,type:$('#f-type').value,level:$('#f-level').value,lesson,class_id:cls,teacher:$('#f-teacher').value,
@@ -319,20 +384,30 @@ async function saveForm(e){
     completion_date:$('#f-done').value==='完课'?$('#f-completion-date').value:null,course_version:$('#f-version').value.trim()||null,
     camera:$('#f-cam').value,url:$('#f-url').value.trim(),
     s:S.scores.slice(),total:weighted(S.scores),issues:$('#f-issues').value.replace(/\s+$/,'')||null,sugg:$('#f-sugg').value.trim(),
-    reasons:Array.from({length:8},(_,i)=>S.reasonItems[i].find(x=>x.text.trim())?.text.trim()||null),reason_evidence:evidence,highlights_v21:highlights,rubric:RUBRIC};
+    reasons:Array.from({length:8},(_,i)=>S.reasonItems[i].find(x=>x.text.trim())?.text.trim()||null),reason_evidence:evidence,highlights_v21:highlights,scorer_note_v21:$('#f-note').value.trim()||null,rubric:RUBRIC};
+  const linked=S.editing&&S.mine.find(r=>r.id===S.editing);
+  if(linked&&U.taskFor(linked)){
+    Object.assign(row,{date:linked.date,type:linked.type,level:linked.level,lesson:linked.lesson,
+      class_id:linked.classId,country:linked.country,url:linked.url,course_version:linked.courseVersion});
+  }
   const btn=$('#btnSave'); btn.disabled=true;
   try{
-    let saved;
-    if(S.editing) saved=fromDb(await API.updateScore(S.editing,row));
-    else saved=fromDb(await API.insertScore(Object.assign({user_id:S.uid},row)));
+    const uid=S.uid;
+    const wasTask=S.fromTask&&!S.editing;
+    const result=await API.saveScoreBundle({
+      p_score_id:S.editing||null,p_score:row,p_expected_updated_at:S.editing?S.editVersion:null,
+      p_issues:iss.map((x,pos)=>({id:x.id||null,time:x.time||null,description:x.description.trim(),root:x.root,priority:x.priority,pos}))
+    });
+    if(S.uid!==uid)return;
+    const saved=fromDb(result.score);
     const put=arr=>{ const i=arr.findIndex(r=>r.id===saved.id); if(i>=0) arr[i]=saved; else arr.push(saved); };
     put(S.mine); if(S.isAdmin) put(S.all);
-    try{ await saveIssues(saved.id, iss); }catch(err){ toast('分数已保存，但问题没有保存成功：'+errMsg(err)+'。请在"我的记录"里编辑这条再保存一次'); return; }
-    const wasTask=S.fromTask&&!S.editing;
-    const wasScoringTask=U.activeTaskId()&&!S.editing;
-    toast(S.editing?'已保存修改':(wasTask?'已保存，复评任务已完成':'已保存')); resetForm(false);
-    if(wasScoringTask){ await loadData(); location.hash='tasks-mine'; }
-    else if(wasTask){ await loadData(); location.hash='review'; }
+    S.issuesBy[saved.id]=result.issues||[];
+    toast(S.editing?'已保存修改':(wasTask?'已保存，复评任务已完成':'已保存'));
+    resetForm(false);
+    U.setMineFilter('active');
+    await loadData();
+    if(S.uid===uid){location.hash=wasTask?'review':'tasks-mine';window.scrollTo(0,0);}
   }catch(err){ toast(errMsg(err)); }
   finally{ btn.disabled=false; }
 }
@@ -340,7 +415,8 @@ async function saveForm(e){
 function renderIssueRows(){
   const box=$('#issueRows'); if(!box) return;
   box.innerHTML=S.issueRows.length?S.issueRows.map((x,k)=>`<div class="irow" data-k="${k}">
-    <input type="text" data-f="time" value="${esc(x.time)}" placeholder="07:40" aria-label="时间点">
+    <input type="text" data-f="start" value="${esc(x.start||'')}" maxlength="8" placeholder="${U.t('开始 03:10','Start 03:10')}" aria-label="${U.t('开始时间','Start time')}">
+    <input type="text" data-f="end" value="${esc(x.end||'')}" maxlength="8" placeholder="${U.t('结束 03:25','End 03:25')}" aria-label="${U.t('结束时间','End time')}">
     <input type="text" data-f="description" value="${esc(x.description)}" maxlength="500" placeholder="环节 + 现象 + 期望" aria-label="问题描述">
     <select data-f="root" aria-label="根因">${ROOTS.map(r=>`<option ${x.root===r?'selected':''}>${r}</option>`).join('')}</select>
     <select data-f="priority" aria-label="优先级">${PRIS.map(p=>`<option ${x.priority===p?'selected':''}>${p}</option>`).join('')}</select>
@@ -349,25 +425,14 @@ function renderIssueRows(){
 }
 function readIssueRows(){
   document.querySelectorAll('#issueRows .irow').forEach(row=>{ const x=S.issueRows[+row.dataset.k]; if(!x) return;
-    row.querySelectorAll('[data-f]').forEach(el=>{ x[el.dataset.f]=el.value; }); });
+    row.querySelectorAll('[data-f]').forEach(el=>{ x[el.dataset.f]=el.value; });
+    x.start=normalizeTime(x.start);x.end=normalizeTime(x.end);
+    const original=issueTimes(x.originalTime);
+    x.time=(original.start===x.start&&original.end===x.end)?original.originalTime:[x.start,x.end].filter(Boolean).join('–');
+  });
 }
 function addIssueRow(){ readIssueRows(); S.issueRows.push({time:'',description:'',root:'课程',priority:'P2'}); renderIssueRows();
-  const r=document.querySelector('#issueRows .irow:last-child [data-f="time"]'); if(r) r.focus(); }
-async function saveIssues(scoreId, list){
-  const before=S.issuesBy[scoreId]||[]; const keep=list.filter(x=>x.id).map(x=>x.id);
-  const gone=before.filter(x=>keep.indexOf(x.id)<0).map(x=>x.id);
-  if(gone.length) await API.deleteIssues(gone);
-  const out=[];
-  for(const [k,x] of list.entries()){
-    const row={time:(x.time||'').trim()||null,description:x.description.trim(),root:x.root,priority:x.priority,pos:k};
-    if(x.id){ const old=before.find(b=>b.id===x.id);
-      if(old&&old.time===row.time&&old.description===row.description&&old.root===row.root&&old.priority===row.priority&&old.pos===k) out.push(old);
-      else out.push(await API.updateIssue(x.id,row)); }
-  }
-  const fresh=list.map((x,k)=>x.id?null:{score_id:scoreId,user_id:S.uid,time:(x.time||'').trim()||null,description:x.description.trim(),root:x.root,priority:x.priority,pos:k}).filter(Boolean);
-  if(fresh.length) out.push(...await API.insertIssues(fresh));
-  S.issuesBy[scoreId]=out.sort((a,b)=>(a.pos||0)-(b.pos||0));
-}
+  const r=document.querySelector('#issueRows .irow:last-child [data-f="start"]'); if(r) r.focus(); }
 /* ---------------- my records ---------------- */
 function renderMine(){
   const box=$('#mineBody');
@@ -377,18 +442,20 @@ function renderMine(){
   const td=today(); const tdN=current.filter(r=>localDay(r.createdAt)===td).length;
   const wk=addDays(td,-((new Date(td+'T00:00:00').getDay()+6)%7)); const wkN=current.filter(r=>localDay(r.createdAt)>=wk).length;
   $('#mineStats').innerHTML=`<div class="kpi"><span class="v">${tdN}</span><span class="l">今天常规打分</span></div><div class="kpi"><span class="v">${wkN}</span><span class="l">本周常规打分</span></div><div class="kpi"><span class="v">${current.length}</span><span class="l">累计常规打分（V2.1）</span></div><div class="kpi"><span class="v">${trials.length}</span><span class="l">试打记录</span></div>`;
+  $('#mineStats').insertAdjacentHTML('beforeend',`<button class="kpi" type="button" id="mineExpired"><span class="v">${U.expiredCount()}</span><span class="l">${U.t('已失效课程','Expired lessons')} →</span></button>`);
+  $('#mineExpired').onclick=()=>{U.setMineFilter('expired');location.hash='tasks-mine';};
   const rows=S.mine.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')||(b.updatedAt||'').localeCompare(a.updatedAt||''));
   if(!rows.length){ box.innerHTML='<div class="empty">还没有记录。到"打分"页填写第一节课，保存后会出现在这里。</div>'; return; }
   box.innerHTML=`<div class="tbl"><table><thead><tr><th>看课日期</th><th>完课日期</th><th>版本号</th><th>评分标准</th><th>记录类型</th><th>课型</th><th>级别</th><th>Lesson</th><th>Class ID</th><th>老师</th>${SHORT.map(s=>`<th class="num">${s}</th>`).join('')}<th class="num">总分</th><th>问题</th><th></th></tr></thead><tbody>${
     rows.map(r=>`<tr class="click" data-id="${esc(r.id)}"><td class="mono">${esc(r.date)}</td><td class="mono">${esc(r.completionDate||'—')}</td><td>${esc(r.courseVersion||'—')}</td><td>${esc(rubricLabel(r.rubric))}</td><td>${r.rubric!==RUBRIC?'—':isTrial(r)?'<span class="pill neu">试打</span>':'常规打分'}</td><td>${esc(r.type)}</td><td>${esc(r.level)}</td><td class="mono">${esc(r.lesson)}</td><td class="mono">${esc(r.classId)}</td><td>${esc(r.teacher)}</td>${
       (r.s||[]).map(v=>`<td class="num${v!=null&&v<6?' low':''}">${v==null?'—':v}</td>`).join('')}<td class="num${r.total!=null&&r.total<60?' low':''}">${r.archived?'<span class="pill neu">仅留档</span>':`<b>${f1(r.total)}</b>`}</td><td class="num">${issueCount(r)}</td>
-      <td class="row" style="flex-wrap:nowrap">${r.rubric===RUBRIC?'<button class="btn sm" data-act="edit" type="button">编辑</button><button class="btn sm danger" data-act="del" type="button">删除</button>':'<span class="hint">历史评分仅供查看</span>'}</td></tr>
+      <td class="row" style="flex-wrap:nowrap">${U.canEditScore(r)?'<button class="btn sm" data-act="edit" type="button">编辑</button>'+(U.taskFor(r)?'':'<button class="btn sm danger" data-act="del" type="button">删除</button>'):'<span class="hint">历史评分仅供查看</span>'}</td></tr>
       ${S.openRow===r.id?`<tr class="detail"><td colspan="21"><h3>Class ${esc(r.classId)} · 评分依据</h3>${reasonCards([r],()=>S.myName||(LANG==='en'?'Me':'我'))}${detailText(r,false)}${feedbackPanel(r.id,r.updatedAt,false)}</td></tr>`:''}`).join('')}</tbody></table></div>`;
   box.onclick=async e=>{
     const tr=e.target.closest('tr[data-id]'); if(!tr) return; const r=S.mine.find(x=>x.id===tr.dataset.id); if(!r) return;
     const act=e.target.closest('button')&&e.target.closest('button').dataset.act;
     if(act==='edit'){ loadIntoForm(r); return; }
-    if(act==='del'){ const b=e.target.closest('button');
+    if(act==='del'){ if(!U.canEditScore(r)||U.taskFor(r))return;const b=e.target.closest('button');
       if(b.dataset.armed!=='1'){ b.dataset.armed='1'; b.textContent='确认删除'; setTimeout(()=>{ if(b.isConnected){ b.dataset.armed=''; b.textContent='删除'; } },3000); return; }
       try{ await API.deleteScore(r.id); S.mine=S.mine.filter(x=>x.id!==r.id); S.all=S.all.filter(x=>x.id!==r.id); delete S.issuesBy[r.id]; toast('已删除'); renderMine(); }catch(e){ toast(errMsg(e)); } return; }
     S.openRow=(S.openRow===r.id)?null:r.id; renderMine();
@@ -407,7 +474,8 @@ function detailText(r,includeEvidence=true){
   h+=U.highlightDetail(r);
   if(r.hl) h+=`\n\n<b>亮点（旧记录）</b>\n${esc(r.hl)}`;
   if(r.sugg) h+=`\n\n<b>优化建议</b>\n${esc(r.sugg)}`;
-  if(r.url) h+=`\n\n<b>回放</b> <a href="${esc(r.url)}" target="_blank" rel="noopener">打开回放</a>`;
+  if(r.scorerNote) h+=`\n\n<b>${U.t('备注','Notes')}</b>\n${esc(r.scorerNote)}`;
+  if(safeUrl(r.url)) h+=`\n\n<b>回放</b> <a href="${esc(r.url)}" target="_blank" rel="noopener">打开回放</a>`;
   return h;
 }
 function reasonKind(r,i){
@@ -471,7 +539,7 @@ function isTrial(r){
 /* ---------------- administrator reason dashboards ---------------- */
 function reasonRows(kind){
   return allRecords().filter(r=>r.rubric===RUBRIC).flatMap(r=>DIMS.flatMap((_,i)=>{
-    if(reasonKind(r,i)!==kind) return [];
+    if(reasonKind(r,i)!==kind||(kind==='high'&&!(r.s?.[i]>=8))) return [];
     return reasonItemsOf(r,i).flatMap((item,j)=>{
       if(!item.text.trim()) return [];
       const override=activeReasonOverride(r,i,j,item);
@@ -507,8 +575,9 @@ function renderReasonBoard(view){
   const opts=(items,value)=>items.map(([v,label])=>`<option value="${esc(v)}" ${String(value)===String(v)?'selected':''}>${esc(label)}</option>`).join('');
   const scorers=[...new Set(allRecords().filter(r=>r.rubric===RUBRIC).map(r=>r.rev))].sort((a,b)=>revName(a).localeCompare(revName(b)));
   const field=(label,key,options)=>`<div class="field"><label>${label}<select data-rf="${key}">${opts(options,f[key])}</select></label></div>`;
+  const minimum=kind==='high'?U.t('仅统计 8 分及以上的维度。','Only ratings of 8 or above are included. '):'';
   const intro=LANG==='en' ? `Reasons for each record’s selected ${kind==='low'?'two lowest-score':'highest-score'} dimension${kind==='low'?'s':''}. Attribution uses the Sync Issues categories. Missing historical times and categories are not invented.` : `按记录选中的${kind==='low'?'两个最低分':'一个最高分'}维度汇总；归因与“同步问题”使用相同分类。旧记录不补造时间或类别。`;
-  let h=`<div class="vhead"><div><h1>${kind==='low'?'低分原因':'高分原因'}</h1><p>${intro}</p></div><div class="row"><button class="btn" type="button" data-ract="refresh">刷新</button><button class="btn primary" type="button" data-ract="export">导出当前筛选 CSV</button></div></div>`;
+  let h=`<div class="vhead"><div><h1>${kind==='low'?'低分原因':'高分原因'}</h1><p>${minimum}${intro}</p></div><div class="row"><button class="btn" type="button" data-ract="refresh">刷新</button><button class="btn primary" type="button" data-ract="export">导出当前筛选 CSV</button></div></div>`;
   h+=`<div class="card"><div class="filters">
     ${field('日期口径','axis',[['watched','看课日期'],['scored','打分日期']])}
     <div class="field"><label>开始日期<input type="date" data-rf="from" value="${esc(f.from)}"></label></div>
@@ -590,7 +659,7 @@ function setPreset(p){
   document.querySelectorAll('#presets button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.p===p)));
   renderBoard();
 }
-function statusPill(ok){ return ok==null?'<span class="pill neu">样本不足</span>':ok?'<span class="pill good">达到</span>':'<span class="pill bad">未达到</span>'; }
+function statusPill(ok){ if(S.cfg.targets?.enabled===false)return '<span class="pill neu">'+U.t('暂不启用','Disabled')+'</span>';return ok==null?'<span class="pill neu">样本不足</span>':ok?'<span class="pill good">达到</span>':'<span class="pill bad">未达到</span>'; }
 function scatter(P){
   if(P.length<2) return '<div class="empty">至少需要 2 节双人配对的课才能画图。</div>';
   const vals=P.flatMap(p=>[p.n.total,p.e.total]); let lo=Math.floor(Math.min(...vals)/5)*5, hi=Math.ceil(Math.max(...vals)/5)*5; if(hi-lo<20){ lo=Math.max(0,hi-20); }
@@ -608,7 +677,8 @@ function renderBoard(){
   if(!API) return;
   if(!S.trialReady){ box.innerHTML='<div class="notice">试打分类暂未加载，当前统计不可用。请刷新数据。</div>'; return; }
   document.querySelectorAll('#q-axis button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.a===S.progAxis)));
-  const source=allRecords().filter(r=>r.rubric===S.filter.rubric);
+  if(API.trackingInfo&&(!S.trackingReady||!U.loaded())){ box.innerHTML='<div class="notice">暂未取得完整任务和跟踪标记，请刷新后查看。</div>';return; }
+  const source=allRecords().filter(r=>r.rubric===S.filter.rubric&&!isTracking(r));
   const trialView=S.filter.rubric===RUBRIC&&S.boardGroup==='trial';
   const all=source.filter(r=>!isTrial(r));
   const trialRecords=source.filter(r=>isTrial(r));
@@ -749,15 +819,16 @@ function copyIssues(list){
     let ok=false; try{ ok=document.execCommand('copy'); }catch(_){} ta.remove(); toast(ok?'已复制 '+rows.length+' 条':'复制失败，请改用导出 CSV'); });
 }
 function exportCsv(recs, all=false){
+  if(!S.isAdmin)return;
   if(!S.trialReady){ toast('试打分类未加载，暂不能导出'); return; }
   const q=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
   const head=LANG==='en'
-    ? ['Record ID','Observation Date','Completion Date','Course / Product Version','Scoring Date','Scorer','Role','Comparison Role','Record Group','Rubric Version','Class Type','Level','Lesson ID','Class ID','Teacher','Country','Completion Status','Camera',...DIMS.map(d=>d.n),'Weighted Total',...DIMS.map(d=>d.n+' · Reason'),...DIMS.map(d=>d.n+' · Evidence Type'),...DIMS.map(d=>d.n+' · Recording Interval'),...DIMS.map(d=>d.n+' · Attribution'),'Issues','Improvement Suggestions','Highlights (legacy)','Recording URL']
-    : ['记录 ID','看课日期','完课日期','版本号','打分日期','打分人','身份','对比角色','记录范围','评分标准','课程类型','级别','Lesson ID','Class ID','老师','国家','完课状态','摄像头',...DIMS.map(d=>d.n),'加权总分',...DIMS.map(d=>d.n+'·原因'),...DIMS.map(d=>d.n+'·原因类别'),...DIMS.map(d=>d.n+'·回放区间'),...DIMS.map(d=>d.n+'·归因'),'问题','优化建议','亮点（旧）','回放链接'];
+    ? ['Record ID','Observation Date','Completion Date','Course / Product Version','Scoring Date','Scorer','Role','Comparison Role','Record Group','Rubric Version','Class Type','Level','Lesson ID','Class ID','Teacher','Country','Completion Status','Camera',...DIMS.map(d=>d.n),'Weighted Total',...DIMS.map(d=>d.n+' · Reason'),...DIMS.map(d=>d.n+' · Evidence Type'),...DIMS.map(d=>d.n+' · Recording Interval'),...DIMS.map(d=>d.n+' · Attribution'),'Issues','Improvement Suggestions','Highlights (legacy)','Recording URL','Highlights','Notes']
+    : ['记录 ID','看课日期','完课日期','版本号','打分日期','打分人','身份','对比角色','记录范围','评分标准','课程类型','级别','Lesson ID','Class ID','老师','国家','完课状态','摄像头',...DIMS.map(d=>d.n),'加权总分',...DIMS.map(d=>d.n+'·原因'),...DIMS.map(d=>d.n+'·原因类别'),...DIMS.map(d=>d.n+'·回放区间'),...DIMS.map(d=>d.n+'·归因'),'问题','优化建议','亮点（旧）','回放链接','课中高光时刻','备注'];
   const issTxt=r=>(S.issuesBy[r.id]||[]).map(x=>`${x.priority}｜${x.root}｜${x.time||'—'}｜${x.description}`).concat(r.issues?[r.issues]:[]).join('\n');
   const kindText={low:LANG==='en'?'Low':'低分',high:LANG==='en'?'High':'高分',other:LANG==='en'?'Other':'其他',legacy:LANG==='en'?'Unconfirmed':'待确认'};
   const list=(r,i,fn)=>reasonItemsOf(r,i).map((x,j)=>`${j+1}. ${fn(x,j)}`).join('\n');
-  const lines=[head.map(q).join(',')].concat(recs.map(r=>[r.id,r.date,r.completionDate,r.courseVersion,localDay(r.createdAt),revName(r.rev),revKind(r.rev),ROLE_TXT[r.role]||'',isTrial(r)?(LANG==='en'?'Trial':'试打'):(LANG==='en'?'Regular':'常规'),rubricLabel(r.rubric),r.type,r.level,r.lesson,r.classId,r.teacher,r.country,r.done,r.camera,...(r.s||[]),r.total,...DIMS.map((_,i)=>list(r,i,x=>x.text)),...DIMS.map((_,i)=>reasonItemsOf(r,i).length?kindText[reasonKind(r,i)]:''),...DIMS.map((_,i)=>list(r,i,x=>x.start&&x.end?x.start+'–'+x.end:'')),...DIMS.map((_,i)=>list(r,i,(x,j)=>activeReasonOverride(r,i,j,x)?.root||x.root||'')),issTxt(r),r.sugg,r.hl,r.url].map(q).join(',')));
+  const lines=[head.map(q).join(',')].concat(recs.map(r=>[r.id,r.date,r.completionDate,r.courseVersion,localDay(r.createdAt),revName(r.rev),revKind(r.rev),ROLE_TXT[r.role]||'',isTrial(r)?(LANG==='en'?'Trial':'试打'):(LANG==='en'?'Regular':'常规'),rubricLabel(r.rubric),r.type,r.level,r.lesson,r.classId,r.teacher,r.country,r.done,r.camera,...(r.s||[]),r.total,...DIMS.map((_,i)=>list(r,i,x=>x.text)),...DIMS.map((_,i)=>reasonItemsOf(r,i).length?kindText[reasonKind(r,i)]:''),...DIMS.map((_,i)=>list(r,i,x=>x.start&&x.end?x.start+'–'+x.end:'')),...DIMS.map((_,i)=>list(r,i,(x,j)=>activeReasonOverride(r,i,j,x)?.root||x.root||'')),issTxt(r),r.sugg,r.hl,r.url,(r.highlights||[]).map(x=>x.start+'–'+x.end+' '+x.text).join('\n'),r.scorerNote].map(q).join(',')));
   const blob=new Blob(['﻿'+lines.join('\n')],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=(all?'TQA_V2.1_全部打分明细_':'TQA_V2.1_筛选打分明细_')+today()+'.csv'; document.body.appendChild(a); a.click();
   setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500);
@@ -771,7 +842,9 @@ function rcfg(){ return Object.assign({}, DEFAULT_CFG.review, S.cfg.review||{});
 async function loadTasks(){
   if(!API||!(S.isAdmin||S.isExpert)) return;
   try{
+    const currentUser=S.uid;
     const [my,all]=await Promise.all([S.isExpert?API.myReviewTasks():null, S.isAdmin?API.reviewTasks():null]);
+    if(S.uid!==currentUser)return;
     S.myTasks=my||[]; if(S.isAdmin) S.tasks=all||[];
   }catch(e){ S.myTasks=[]; S.tasks=[]; toast('复评任务读取失败：'+errMsg(e)); }
 }
@@ -780,7 +853,7 @@ async function startTask(t){
   resetForm(false);
   $('#f-date').value=t.date||today(); $('#f-type').value=t.type||'体验课'; $('#f-level').value=t.level||'Lv1';
   $('#f-lesson').value=t.lesson||''; $('#f-class').value=t.class_id||''; fillTeachers($('#f-teacher'),t.teacher||'');
-  $('#f-country').value=t.country||''; $('#f-url').value=t.url||'';
+  $('#f-country').value=t.country||''; $('#f-url').value=t.url||''; refreshReplay();
   $('#f-completion-date').value=t.completion_date||''; $('#f-version').value=t.course_version||''; syncCompletionDate();
   S.fromTask=t.id; const th=$('#taskHint'); th.hidden=false;
   th.innerHTML=`<b>复评任务 · Class ${esc(t.class_id)}</b>：课程信息已带入，请独立看课打分。保存后任务自动完成，可在「复评」里查看和常规打分者的对比。`;
@@ -830,7 +903,7 @@ function adminPart(){
     !S.trialPeriods.some(p=>p.user_id===m.user_id&&!p.ended_at));
   const ids=[...new Set(regs.map(m=>m.user_id).concat(regularW.map(t=>t.scorer_id).filter(Boolean)))];
   const experts=S.members.filter(m=>m.active&&m.compare_role==='expert');
-  const per=C.per_scorer_min, scored=uid=>S.all.filter(r=>r.rubric===RUBRIC&&!isTrial(r)&&r.user_id===uid&&localDay(r.createdAt)>=ws&&localDay(r.createdAt)<=we).length;
+  const per=C.per_scorer_min, scored=uid=>S.all.filter(r=>r.rubric===RUBRIC&&!isTrial(r)&&!isTracking(r)&&r.user_id===uid&&localDay(r.createdAt)>=ws&&localDay(r.createdAt)<=we).length;
   const covS=ids.filter(id=>regularW.filter(t=>t.scorer_id===id).length>=per).length;
   const lvN=l=>regularW.filter(t=>t.level===l).length; const covL=C.levels.filter(l=>lvN(l)>0).length;
   const isDay=C.days.indexOf(((new Date(td+'T00:00:00').getDay()+6)%7)+1)>=0;
@@ -1058,7 +1131,7 @@ function renderSetup(){
       <div class="field"><label for="s-channel">反馈渠道</label><input type="text" id="s-channel" value="${esc(E.channel)}"></div>
       <div class="field"><label for="s-local">本地化类型</label><input type="text" id="s-local" value="${esc(E.local)}"></div></div></div>
   </div>
-  <div class="card"><h2>目标范围</h2><div class="tbl"><table><thead><tr><th>指标</th><th>初始阶段（暂定）</th><th>稳定阶段</th></tr></thead><tbody>
+  <div class="card"><h2>目标范围</h2><div class="row"><label for="targets-enabled">${U.t('目标设定','Targets')}</label><select id="targets-enabled" style="max-width:180px"><option value="1">${U.t('启用','Enabled')}</option><option value="0" ${T.enabled===false?'selected':''}>${U.t('暂不启用','Disabled')}</option></select><small>${U.t('停用后保留目标值，暂停达标判断。','Disabling pauses assessments and retains target values.')}</small></div><div class="tbl"><table><thead><tr><th>指标</th><th>初始阶段（暂定）</th><th>稳定阶段</th></tr></thead><tbody>
     ${[['diff','打分者 − 专家平均差（绝对值上限，分）',1],['pass','±5 分内合格率（下限，%）',100],['icc','ICC（下限）',1],['dim','维度差 ≤1 分（下限，%）',100]].map(([k,l,m])=>
       `<tr><td>${l}</td>${[0,1].map(j=>`<td><input type="text" inputmode="decimal" id="t-${k}-${j}" value="${Math.round(T[k][j]*m*100)/100}" style="max-width:110px"></td>`).join('')}</tr>`).join('')}
   </tbody></table></div></div>
@@ -1114,7 +1187,7 @@ async function saveCfg(){
   c.export={module:$('#s-module').value.trim(),channel:$('#s-channel').value.trim(),local:$('#s-local').value.trim()};
   const num=(id,m)=>{ const v=parseFloat(($('#'+id)||{}).value); return isNaN(v)?null:v/m; };
   const T={}; [['diff',1],['pass',100],['icc',1],['dim',100]].forEach(([k,m])=>{ T[k]=[num('t-'+k+'-0',m),num('t-'+k+'-1',m)].map((v,j)=>v==null?DEFAULT_CFG.targets[k][j]:v); });
-  c.targets=T;
+  T.enabled=$('#targets-enabled').value==='1'; c.targets=T;
   const R=readReviewCfg(); if(!R) return; c.review=R;
   try{ await API.saveConfig(c); S.cfg=Object.assign(JSON.parse(JSON.stringify(DEFAULT_CFG)),c); fillTeachers($('#f-teacher'),$('#f-teacher').value); toast('设置已保存'); }catch(e){ toast(errMsg(e)); }
 }
@@ -1181,13 +1254,17 @@ async function afterLogin(session){
   await loadData(); paintWho(); route();
 }
 async function loadData(){
+  const uid=S.uid;
+  if(!uid||!S.member)return;
   try{
-    if(S.isAdmin){ const [rows,mem,iss]=await Promise.all([API.scores(null),API.members(),API.issues(null)]); S.all=rows.map(fromDb); S.members=mem; S.mine=S.all.filter(r=>r.user_id===S.uid); indexIssues(iss); }
-    else { const [rows,iss]=await Promise.all([API.scores(S.uid),API.issues(S.uid)]); S.mine=rows.map(fromDb); indexIssues(iss); }
+    if(S.isAdmin){ const [rows,mem,iss]=await Promise.all([API.scores(null),API.members(),API.issues(null)]); if(S.uid!==uid)return; S.all=rows.map(fromDb); S.members=mem; S.mine=S.all.filter(r=>r.user_id===S.uid); indexIssues(iss); }
+    else { const [rows,iss]=await Promise.all([API.scores(S.uid),API.issues(S.uid)]); if(S.uid!==uid)return; S.mine=rows.filter(r=>r.user_id===uid).map(fromDb); indexIssues(iss); }
   }catch(e){ toast(errMsg(e)); }
+  if(S.uid!==uid)return;
   const [trial,labels,feedback]=await Promise.allSettled([
     API.trialPeriods(), API.trialLabels(), API.feedbacks()
   ]);
+  if(S.uid!==uid)return;
   if(trial.status==='fulfilled') S.trialPeriods=trial.value||[];
   if(labels.status==='fulfilled') S.trialLabels=Object.fromEntries((labels.value||[]).map(x=>[x.score_id,x.is_trial]));
   S.trialReady=trial.status==='fulfilled'&&labels.status==='fulfilled';
@@ -1195,21 +1272,42 @@ async function loadData(){
   if(feedback.status==='fulfilled') S.feedbacks=feedback.value||[];
   if(S.isAdmin){
     try{ const [roots,entries]=await Promise.all([API.reasonOverrides(),API.entryReasonOverrides()]);
+      if(S.uid!==uid)return;
       S.reasonOverrides=Object.fromEntries((roots||[]).map(x=>[x.score_id+':'+x.dim_index,x]));
       S.entryReasonOverrides=Object.fromEntries((entries||[]).map(x=>[x.score_id+':'+x.dim_index+':'+x.entry_id,x])); S.reasonLoadError=''; }
     catch(e){ S.reasonLoadError=errMsg(e); }
   }
-  await loadTasks();
+  await Promise.all([loadTasks(),U.refreshTasks(),loadTracking(uid)]);
 }
-function clearState(){ U.clearSession(); S.editMember=null; S.resetFor=null; Object.assign(S,{canSync:false,issuesBy:{},syncItems:null,syncState:{},openRow:null,openPair:null,uid:null,email:'',member:null,isAdmin:false,isOwner:false,isExpert:false,myName:'',mine:[],all:[],members:[],trialPeriods:[],trialLabels:{},trialReady:false,feedbacks:[],reasonOverrides:{},entryReasonOverrides:{},reasonLoadError:'',needName:false,renaming:false,editing:null,tasks:[],myTasks:[],fromTask:null,cmpOpen:null,cmpData:{}});
+async function loadTracking(uid){
+  if(!S.isAdmin||!API.trackingInfo)return;
+  S.trackingReady=false;
+  try{
+    const [tracked,marked]=await API.trackingInfo();
+    if(uid!==S.uid||!S.isAdmin)return;
+    S.trackingBatches=new Set(tracked.map(t=>t.batch_id));
+    S.trackingChanges=new Map(marked.map(t=>[t.score_id,t.new_type]));
+    S.trackingReady=true;
+  }catch{if(uid===S.uid)toast('上线跟踪标记未能读取，请刷新看板。')}
+}
+function isTracking(r){
+  if(!S.isAdmin||isTrial(r))return false;
+  const mark=S.trackingChanges?.get(r.id);
+  return mark?mark==='test':!!S.trackingBatches?.has(U.taskFor(r)?.batch_id);
+}
+function clearState(){
+  U.clearSession(); S.trackingBatches=null;S.trackingChanges=null;S.trackingReady=false;
+  for(const selector of ['#mineBody','#mineStats','#reviewBody','#setupBody','#lowReasonsBody','#highReasonsBody','#syncBody','#boardBody']){
+    const panel=$(selector);if(panel)panel.replaceChildren();
+  } S.editMember=null; S.resetFor=null; Object.assign(S,{canSync:false,issuesBy:{},syncItems:null,syncState:{},openRow:null,openPair:null,uid:null,email:'',member:null,isAdmin:false,isOwner:false,isExpert:false,myName:'',mine:[],all:[],members:[],trialPeriods:[],trialLabels:{},trialReady:false,feedbacks:[],reasonOverrides:{},entryReasonOverrides:{},reasonLoadError:'',needName:false,renaming:false,editing:null,tasks:[],myTasks:[],fromTask:null,cmpOpen:null,cmpData:{}});
   document.querySelectorAll('.tabs a[data-v="tasks-mine"],.tabs a[data-v="tasks-admin"],.tabs a[data-v="highlights"]').forEach(a=>a.hidden=true);
   document.querySelector('.tabs a[data-v="review"]').hidden=true; document.querySelector('.tabs a[data-v="sync"]').hidden=true;
   document.querySelectorAll('.tabs a[data-v="low-reasons"],.tabs a[data-v="high-reasons"],.tabs a[data-v="board"],.tabs a[data-v="setup"]').forEach(a=>a.hidden=true); }
-async function logout(){ try{ await API.signOut(); }catch(_){} clearState(); resetForm(false); paintWho(); location.hash='score'; route(); }
+async function logout(){ try{ await API.signOut(); }catch(_){} clearState(); resetForm(false); paintWho(); location.hash=''; route(); }
 async function boot(){
   window.TQA_I18N?.start(V21.rules);
   $('#dims a').href='rubric.html?lang='+LANG;
-  buildDims(); fillTeachers($('#f-teacher'),'Kim'); resetForm(false); setAuthMode('login');
+  setupScorePage(); buildDims(); fillTeachers($('#f-teacher'),'Kim'); resetForm(false); setAuthMode('login');
   $('#form').addEventListener('submit',saveForm);
   document.addEventListener('submit',async ev=>{
     const f=ev.target.closest('form[data-feedback]'); if(!f) return;
@@ -1259,10 +1357,11 @@ async function boot(){
   $('#pwForm').addEventListener('submit',async e=>{ e.preventDefault(); const p=$('#p-new').value; if(p.length<8){ toast('密码至少 8 位'); return; }
     try{ await API.setPassword(p); $('#p-new').value=''; toast('密码已更新'); }catch(err){ toast(errMsg(err)); } });
   if(!API){ showNotice('<b>网站还没有连接数据库：</b>请在 config.js 中填写 Supabase 项目地址和 anon key。'); route(); return; }
-  API.onAuth((ev)=>{ if(ev==='SIGNED_OUT'&&S.uid){ clearState(); paintWho(); route(); } });
+  API.onAuth((ev)=>{ if(ev==='SIGNED_OUT'&&S.uid){ clearState(); resetForm(false); paintWho(); route(); } });
   try{ const s=await API.session(); if(s) await afterLogin(s); }catch(e){ toast(errMsg(e)); }
   route();
 }
-const U=window.TQA_TASK_UPGRADE.create({S,API,$,esc,toast,errMsg,LANG,validVideoRange,resetForm,fillTeachers,syncCompletionDate,checkDup,loadData,revName,loadIntoForm});
+const U=window.TQA_TASK_UPGRADE.create({S,API,$,esc,toast,errMsg,LANG,validVideoRange,resetForm,fillTeachers,syncCompletionDate,checkDup,loadData,revName,loadIntoForm,refreshReplay,isTrial,RUBRIC});
+window.TQALive={S,API,U,route,loadData,afterLogin,fromDb,isTrial,revName,LANG,DIMS,RUBRIC,renderMine};
 boot();
 })();

@@ -1,0 +1,40 @@
+/* The existing V2.1 page owns the only Supabase session and the original score form. */
+(function(){
+'use strict';
+const frame=document.getElementById('tqa-admin-screen'),link=document.getElementById('tqa-admin-link');
+const account=()=>window.TQALive?.S;
+const admin=()=>{const s=account();return !!(s?.uid&&s.member?.is_admin&&s.isAdmin&&!s.needName&&!s.renaming)};
+let mountedAs='',epoch=0,previous='';
+function remove(){
+ if(mountedAs){frame.removeAttribute('src');mountedAs='';epoch++}
+ frame.hidden=true;document.body.classList.remove('console-open')
+}
+function route(s){
+ const ok=admin()&&s===account();link.hidden=!ok;link.textContent=window.TQALive?.LANG==='en'?'Admin home':'管理员首页';
+ if(!ok){remove();previous='';return}
+ const hash=location.hash.slice(1);
+ const open=!hash||hash==='manage';
+ if(!open){remove();return}
+ if(mountedAs&&mountedAs!==s.uid)remove();
+ if(!mountedAs){
+  mountedAs=s.uid;
+  frame.src='./management.html?v=20261220-1'
+ }
+ frame.hidden=false;document.body.classList.add('console-open');
+}
+async function legacy(id,from){
+ if(!admin()||!mountedAs||!['tasks-mine','mine','score','setup','sync','review','tasks-admin','board','low-reasons','high-reasons','highlights','logout'].includes(id))return;
+ const current=epoch,uid=mountedAs;
+ const {API,S,loadData,route:render}=window.TQALive;
+ const session=await API.session();
+ if(!admin()||epoch!==current||session?.user.id!==uid)return;
+ previous=from||'home';
+ if(id==='logout'){document.querySelector('#who .out')?.click();return}
+ await loadData();
+ if(epoch!==current||uid!==S.uid||!admin())return;
+ location.hash=id;
+}
+window.TQAShell={route,legacy,previous:()=>previous,active:id=>admin()&&mountedAs===id&&id===account().uid};
+link.addEventListener('click',()=>{previous='home'});
+window.addEventListener('pageshow',ev=>{if(ev.persisted)location.reload()});
+})();
