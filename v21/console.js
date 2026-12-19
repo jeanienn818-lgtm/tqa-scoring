@@ -113,7 +113,7 @@ function mountPanel(el,name){
   frame.title=panelNames[route]||panelNames[name];
  };
  view.timer=setTimeout(()=>{if(view===panel&&!message.hidden) view.fail('加载超时，请检查网络后重试。')},45000);
- frame.src='./index.html?panel=20261220-3#'+name;
+ frame.src='./index.html?panel=20261220-4#'+name;
  el.appendChild(frame)
 }
 P.connectPanel=win=>{
@@ -219,4 +219,5 @@ $('menu').onclick=()=>document.body.classList.toggle('navopen');$('navscrim').on
 $('reload').onclick=async()=>{if(!mayLeave())return;if(panel)panel.dirty=false;if(!loaded)return location.reload();if(!dirty()||await P.persist())location.reload();else if(confirm('当前窗口的修改未保存。放弃这些修改并读取服务器版本？')){loaded=false;location.reload()}};
 $('signOut').onclick=()=>P.legacy('logout');$('openOriginal').onclick=()=>leaveWorkspace('tasks-admin');
 try{await P.refreshData();draw()}catch(err){P.lastError=err;unavailable(err)}
+finally{host.ready?.(window,uid)}
 })();

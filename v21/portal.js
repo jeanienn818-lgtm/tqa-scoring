@@ -1,9 +1,11 @@
 /* The existing V2.1 page owns the only Supabase session and the original score form. */
 (function(){
 'use strict';
+const loading=on=>document.body.classList.toggle('tqa-boot',on);
 // The top-level page owns authentication. A panel borrows that session, never
 // mounts another admin console, and can only report back to its current host.
 if (window !== parent && new URLSearchParams(location.search).has('panel')) {
+ loading(false);
  const root=document.documentElement;
  root.classList.add('admin-panel');
  root.dataset.theme='light';
@@ -40,32 +42,36 @@ function remove(){
  if(mountedAs){frame.removeAttribute('src');mountedAs='';epoch++}
  frame.hidden=true;document.body.classList.remove('console-open')
 }
+const canOpen=s=>admin()&&s===account()&&(!location.hash||location.hash==='#manage');
+function ready(win,uid){
+ if(win===frame.contentWindow&&uid===mountedAs&&canOpen(account()))loading(false);
+}
 function route(s){
  const ok=admin()&&s===account();link.hidden=!ok;link.textContent=window.TQALive?.LANG==='en'?'Admin home':'管理员首页';
- if(!ok){remove();previous='';return}
- const hash=location.hash.slice(1);
- const open=!hash||hash==='manage';
- if(!open){remove();return}
+ if(!canOpen(s)){
+  if(!ok)previous='';
+  remove();loading(false);return;
+ }
  if(mountedAs&&mountedAs!==s.uid)remove();
  if(!mountedAs){
-  mountedAs=s.uid;
-  frame.src='./management.html?v=20261220-3'
+  loading(true);mountedAs=s.uid;
+  frame.src='./management.html?v=20261220-4'
  }
  frame.hidden=false;document.body.classList.add('console-open');
 }
 async function legacy(id,from){
  if(!admin()||!mountedAs||!['tasks-mine','mine','score','setup','sync','review','tasks-admin','board','low-reasons','high-reasons','highlights','logout'].includes(id))return;
  const current=epoch,uid=mountedAs;
- const {API,S,loadData,route:render}=window.TQALive;
+ const {API}=window.TQALive;
  const session=await API.session();
  if(!admin()||epoch!==current||session?.user.id!==uid)return;
  previous=from||'home';
  if(id==='logout'){document.querySelector('#who .out')?.click();return}
- await loadData();
- if(epoch!==current||uid!==S.uid||!admin())return;
+ // Hash navigation and browser history use the same lazy data loader.
  location.hash=id;
 }
-window.TQAShell={route,legacy,previous:()=>previous,active:id=>admin()&&mountedAs===id&&id===account().uid};
+function startLegacy(){loading(true);remove()}
+window.TQAShell={route,canOpen,ready,startLegacy,legacy,previous:()=>previous,active:id=>admin()&&mountedAs===id&&id===account().uid};
 link.addEventListener('click',()=>{previous='home'});
 window.addEventListener('pageshow',ev=>{if(ev.persisted)location.reload()});
 })();

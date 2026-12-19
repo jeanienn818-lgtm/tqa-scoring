@@ -127,7 +127,10 @@ function errMsg(e){ if(e&&e.friendly) return e.message; const m=(e&&(e.message||
 
 /* ---------------- routing ---------------- */
 const VIEWS=['score','mine','review','sync','low-reasons','high-reasons','board','setup','tasks-mine','tasks-admin','highlights'];
+let authEpoch=0, resolving=true, legacyStale=false, legacyPending=null;
 function route(){
+  if(resolving)return;
+  const shell=window.TQAShell;
   let v=location.hash.slice(1); if(VIEWS.indexOf(v)<0) v='score';
   if((v==='board'||v==='setup'||v==='low-reasons'||v==='high-reasons'||v==='tasks-admin'||v==='highlights') && !S.isAdmin) v='score';
   if(v==='review' && !S.isAdmin && !S.isExpert) v='score';
@@ -137,6 +140,28 @@ function route(){
   $('#auth').hidden=!signedOut; $('#denied').hidden=!denied; $('#gate').hidden=!gate;
   $('#tabs').hidden=signedOut||denied||S.needName;
   const show=!signedOut&&!denied&&!gate;
+  // Only the managed workspace should fetch its data. Don't activate the
+  // fallback score view or reveal the old page while resolving the route.
+  if(show&&shell?.canOpen?.(S)){
+    legacyStale=true;
+    shell.route(S);
+    return;
+  }
+  if(show&&legacyStale){
+    if(!legacyPending){
+      const epoch=authEpoch;
+      shell.startLegacy();
+      legacyPending=prepareLegacy(epoch).then(()=>{
+        if(epoch!==authEpoch)return;
+        legacyPending=null;legacyStale=false;paintWho();route();
+      }).catch(err=>{
+        if(epoch!==authEpoch)return;
+        legacyPending=null;toast(errMsg(err));
+        location.hash='manage';route();
+      });
+    }
+    return;
+  }
   document.querySelectorAll('[data-view]').forEach(el=>el.hidden=!show||el.dataset.view!==v);
   document.querySelectorAll('.tabs a').forEach(a=>{ if(a.dataset.v===v) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
   if(!show){window.TQAShell?.route(S);return;}
@@ -1241,8 +1266,13 @@ async function submitAuth(e){
   finally{ btn.disabled=false; }
 }
 async function afterLogin(session){
+  const epoch=++authEpoch;
+  resolving=true;legacyStale=false;legacyPending=null;
   S.uid=session.user.id; S.email=(session.user.email||'').toLowerCase();
-  try{ S.member=await API.claim(); }catch(e){ S.member=null; toast(errMsg(e)); }
+  let member=null;
+  try{ member=await API.claim(); }catch(e){ if(epoch===authEpoch)toast(errMsg(e)); }
+  if(epoch!==authEpoch)return;
+  resolving=false;S.member=member;
   if(!S.member){ $('#deniedText').textContent=`你登录的邮箱是 ${S.email}，还不在打分名单里，或已被停用。请联系管理员后重新登录。`; paintWho(); route(); return; }
   S.isAdmin=!!S.member.is_admin; S.isOwner=!!S.member.is_owner; S.myName=S.member.name||(S.isOwner?'管理员':''); S.needName=!S.myName;
   if(S.needName){ $('#gateTitle').textContent=S.isAdmin?'你是管理员，请先填写名字以便区分':'开始打分前，请先填写你的名字'; $('#g-cancel').hidden=true; $('#g-save').textContent='开始打分'; }
@@ -1253,22 +1283,30 @@ async function afterLogin(session){
   document.querySelectorAll('.tabs a[data-v="board"],.tabs a[data-v="setup"]').forEach(a=>a.hidden=!S.isAdmin);
   document.querySelectorAll('.tabs a[data-v="low-reasons"],.tabs a[data-v="high-reasons"]').forEach(a=>a.hidden=!S.isAdmin);
   document.querySelector('.tabs a[data-v="review"]').hidden=!(S.isAdmin||S.isExpert);
-  try{ S.cfg=Object.assign(JSON.parse(JSON.stringify(DEFAULT_CFG)),(await API.config())||{}); }catch(err){if(panel)throw err}
-  fillTeachers($('#f-teacher'),(S.cfg.teachers||[])[0]||'');
-  await loadData(); paintWho(); route();
+  if(!window.TQAShell?.canOpen?.(S))await prepareLegacy(epoch);
+  if(epoch!==authEpoch)return;
+  paintWho();route();
 }
-async function loadData(){
+async function prepareLegacy(epoch){
+  let config;
+  try{ config=await API.config(); }catch(err){if(panel)throw err}
+  if(epoch!==authEpoch)return;
+  S.cfg=Object.assign(JSON.parse(JSON.stringify(DEFAULT_CFG)),config||{});
+  fillTeachers($('#f-teacher'),(S.cfg.teachers||[])[0]||'');
+  await loadData(epoch);
+}
+async function loadData(epoch=authEpoch){
   const uid=S.uid;
   if(!uid||!S.member)return;
   try{
-    if(S.isAdmin){ const [rows,mem,iss]=await Promise.all([API.scores(null),API.members(),API.issues(null)]); if(S.uid!==uid)return; S.all=rows.map(fromDb); S.members=mem; S.mine=S.all.filter(r=>r.user_id===S.uid); indexIssues(iss); }
-    else { const [rows,iss]=await Promise.all([API.scores(S.uid),API.issues(S.uid)]); if(S.uid!==uid)return; S.mine=rows.filter(r=>r.user_id===uid).map(fromDb); indexIssues(iss); }
+    if(S.isAdmin){ const [rows,mem,iss]=await Promise.all([API.scores(null),API.members(),API.issues(null)]); if(epoch!==authEpoch||S.uid!==uid)return; S.all=rows.map(fromDb); S.members=mem; S.mine=S.all.filter(r=>r.user_id===S.uid); indexIssues(iss); }
+    else { const [rows,iss]=await Promise.all([API.scores(S.uid),API.issues(S.uid)]); if(epoch!==authEpoch||S.uid!==uid)return; S.mine=rows.filter(r=>r.user_id===uid).map(fromDb); indexIssues(iss); }
   }catch(e){ toast(errMsg(e)); }
-  if(S.uid!==uid)return;
+  if(epoch!==authEpoch||S.uid!==uid)return;
   const [trial,labels,feedback]=await Promise.allSettled([
     API.trialPeriods(), API.trialLabels(), API.feedbacks()
   ]);
-  if(S.uid!==uid)return;
+  if(epoch!==authEpoch||S.uid!==uid)return;
   if(trial.status==='fulfilled') S.trialPeriods=trial.value||[];
   if(labels.status==='fulfilled') S.trialLabels=Object.fromEntries((labels.value||[]).map(x=>[x.score_id,x.is_trial]));
   S.trialReady=trial.status==='fulfilled'&&labels.status==='fulfilled';
@@ -1276,11 +1314,12 @@ async function loadData(){
   if(feedback.status==='fulfilled') S.feedbacks=feedback.value||[];
   if(S.isAdmin){
     try{ const [roots,entries]=await Promise.all([API.reasonOverrides(),API.entryReasonOverrides()]);
-      if(S.uid!==uid)return;
+      if(epoch!==authEpoch||S.uid!==uid)return;
       S.reasonOverrides=Object.fromEntries((roots||[]).map(x=>[x.score_id+':'+x.dim_index,x]));
       S.entryReasonOverrides=Object.fromEntries((entries||[]).map(x=>[x.score_id+':'+x.dim_index+':'+x.entry_id,x])); S.reasonLoadError=''; }
     catch(e){ S.reasonLoadError=errMsg(e); }
   }
+  if(epoch!==authEpoch||S.uid!==uid)return;
   await Promise.all([loadTasks(),U.refreshTasks(),loadTracking(uid)]);
 }
 async function loadTracking(uid){
@@ -1300,6 +1339,7 @@ function isTracking(r){
   return mark?mark==='test':!!S.trackingBatches?.has(U.taskFor(r)?.batch_id);
 }
 function clearState(){
+  ++authEpoch;resolving=false;legacyStale=false;legacyPending=null;
   U.clearSession(); S.trackingBatches=null;S.trackingChanges=null;S.trackingReady=false;
   for(const selector of ['#mineBody','#mineStats','#reviewBody','#setupBody','#lowReasonsBody','#highReasonsBody','#syncBody','#boardBody']){
     const panel=$(selector);if(panel)panel.replaceChildren();
@@ -1360,7 +1400,7 @@ async function boot(){
   $('#btnDeniedOut').onclick=logout;
   $('#pwForm').addEventListener('submit',async e=>{ e.preventDefault(); const p=$('#p-new').value; if(p.length<8){ toast('密码至少 8 位'); return; }
     try{ await API.setPassword(p); $('#p-new').value=''; toast('密码已更新'); }catch(err){ toast(errMsg(err)); } });
-  if(!API){ showNotice('<b>网站还没有连接数据库：</b>请在 config.js 中填写 Supabase 项目地址和 anon key。'); route(); return; }
+  if(!API){ resolving=false;showNotice('<b>网站还没有连接数据库：</b>请在 config.js 中填写 Supabase 项目地址和 anon key。'); route(); return; }
   if(panel){
     try{
       const session=await API.session();
@@ -1369,9 +1409,14 @@ async function boot(){
     }catch{panel.fail('无法加载当前账户的信息，请重新登录或刷新。')}
     return;
   }
-  API.onAuth((ev)=>{ if(ev==='SIGNED_OUT'&&S.uid){ clearState(); resetForm(false); paintWho(); route(); } });
-  try{ const s=await API.session(); if(s) await afterLogin(s); }catch(e){ toast(errMsg(e)); }
-  route();
+  API.onAuth((ev)=>{ if(ev==='SIGNED_OUT'&&(S.uid||resolving)){ clearState(); resetForm(false); paintWho(); route(); } });
+  const epoch=authEpoch;
+  try{
+    const s=await API.session();
+    if(epoch!==authEpoch)return;
+    if(s){await afterLogin(s);return}
+  }catch(e){ toast(errMsg(e)); }
+  resolving=false;route();
 }
 const U=window.TQA_TASK_UPGRADE.create({S,API,$,esc,toast,errMsg,LANG,validVideoRange,resetForm,fillTeachers,syncCompletionDate,checkDup,loadData,revName,loadIntoForm,refreshReplay,isTrial,RUBRIC});
 window.TQALive={S,API,U,route,loadData,afterLogin,fromDb,isTrial,revName,LANG,DIMS,RUBRIC,renderMine};
