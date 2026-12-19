@@ -111,7 +111,7 @@ async function read(api,ctx,cur){
  });
  const names=new Map(people.map(m=>[m.user_id,m.name||m.email]));
  Object.assign(ctx,{scores,practice,tasks,today:day(snapshot.server_now||new Date()),serverNow:snapshot.server_now,who:id=>names.get(id)||api.revName(id)||'未登记',
- members:people.filter(m=>m.active&&m.user_id&&m.email&&m.compare_role==='regular')});
+ members:people.filter(m=>m.active&&m.user_id&&m.email&&m.compare_role==='regular'&&!periods.some(p=>p.user_id===m.user_id&&!p.ended_at))});
 }
 root.TQAPlanData={day,stamp,monthShift,fridays,ingest,empty,connect,read,restore,valid,pack};
 })(globalThis);

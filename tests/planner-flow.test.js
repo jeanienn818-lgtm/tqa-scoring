@@ -38,6 +38,11 @@ async function test(){
  assert.equal(sent,0);assert.equal(preflight,1);
  await A.publish(ctx,api,fake,()=>true);assert.equal(sent,1);assert.equal(fake.batchId,'confirmed');
  await assert.rejects(()=>A.publish(ctx,api,fake,()=>true),/已存在/);assert.equal(sent,1);
+ api.API.trialPeriods=async()=>[{user_id:'u1',ended_at:null}];
+ await assert.rejects(()=>A.publish(ctx,api,{...fake,batchId:null,label:'Unsent'},()=>true),/邮箱|账号|打分人/);
+ assert.equal(ctx.members.length,0);assert.equal(sent,1);assert.equal(preflight,2);
+ api.API.trialPeriods=async()=>[{user_id:'u1',ended_at:'2026-12-17T00:00:00Z'}];
+ await D.read(api,ctx,ctx.valid);assert.equal(ctx.members.length,1);
  console.log('PASS planner workflow, task association, blind export, trial exclusion and mock confirmation');
 }
 test().catch(err=>{console.error(err);process.exitCode=1});
