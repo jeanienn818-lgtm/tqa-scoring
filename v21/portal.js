@@ -39,8 +39,13 @@ const account=()=>window.TQALive?.S;
 const admin=()=>{const s=account();return !!(s?.uid&&s.member?.is_admin&&s.isAdmin&&!s.needName&&!s.renaming)};
 let mountedAs='',epoch=0,previous='';
 function remove(){
- if(mountedAs){frame.removeAttribute('src');mountedAs='';epoch++}
- frame.hidden=true;document.body.classList.remove('console-open')
+ frame.hidden=true;
+ if(mountedAs){
+  mountedAs='';epoch++;
+  // Clearing src on a live frame inserts about:blank into Back/Forward history.
+  frame.remove();frame.removeAttribute('src');document.body.append(frame);
+ }
+ document.body.classList.remove('console-open')
 }
 const canOpen=s=>admin()&&s===account()&&(!location.hash||location.hash==='#manage');
 function ready(win,uid){
