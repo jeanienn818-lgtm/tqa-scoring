@@ -14,13 +14,28 @@ function beijing(stamp){
  const ms=Date.parse(x);
  return Number.isFinite(ms)?new Date(ms+8*3600000).toISOString().slice(0,19).replace('T',' '):'—';
 }
-const confirmed=c=>!!c.lesson_type&&c.lesson_type!=='课型待确认';
+const confirmed=c=>!!c.lesson_type&&c.lesson_type!=='课型待确认'&&!/^(topic|onboarding)$/i.test(c.lesson_type.trim());
 const published=t=>beijing(t.published_at),day=t=>published(t).slice(0,10),asc=(a,b)=>a.localeCompare(b,'zh-CN',{numeric:true});
 const byDate=(a,b)=>asc(b.scoreDay,a.scoreDay),lesson=c=>c.level+'|'+c.lesson,combo=c=>c.level+'|'+c.lesson_type;
 const pct=(a,b)=>b?P.pct(a,b):'—',classIds=rows=>unique(rows.map(x=>x.course.class_id)).length;
 const byKind=(rs,ty)=>rs.filter(r=>r.course.type===ty);
 // Keep units close to the number and smaller than the value, including for narrow screens.
 const cards=list=>P.kpis(list).replace(/<strong>([\d, /]+?) (节课|次|个)<\/strong>/g,'<strong>$1 <span class="cv-unit">$2</span></strong>');
+P.taskDay=day;
+P.confirmedLessonType=confirmed;
+// Coverage measures observation against the full imported pool of each selected month.
+P.coveragePool=(from,to)=>{
+ const first=from.slice(0,7),last=to.slice(0,7);
+ const index=m=>Number(m.slice(0,4))*12+Number(m.slice(5,7));
+ const months=index(last)-index(first)+1;
+ const pool=P.s.pool.filter(c=>{
+   const m=c.completion_date?.slice(0,7);
+   return m>=first&&m<=last&&!/^(topic|onboarding)$/i.test(String(c.lesson_type||'').trim());
+ });
+ const poolDates=unique(pool.map(c=>c.completion_date)).sort();
+ const imported=new Set(poolDates.map(d=>d.slice(0,7)));
+ return {fp:pool.filter(c=>c.type===F),poolDates,months,imported,missing:months-imported.size};
+};
 const scopeMemory={};let lastKey=0;
 function render(el,key,opts={}){
  if(!P.isAdmin()){el.textContent='仅管理员可查看。';return}
@@ -35,6 +50,15 @@ function render(el,key,opts={}){
  let r=scopeMemory[lane]||(scopeMemory[lane]={preset,from:ranges[preset][0],to:now});
  if(r.preset&&ranges[r.preset])[r.from,r.to]=ranges[r.preset];
  let filters=scopeMemory[key+'Filters']||(scopeMemory[key+'Filters']={});
+ // Explicit drilldowns replace filters left by other visits, including search text.
+ if(opts.homeFilter){
+  const {type,level,user,batch,status,purpose}=opts.homeFilter;
+  filters={type,level,user,batch,status,purpose};
+  if(key==='tasks'&&Array.isArray(opts.homeFilter.taskIds)){
+   filters.limit=new Set(opts.homeFilter.taskIds);
+   filters.limitLabel=opts.homeFilter.title;
+  }
+ }
  const scoped=opts.batch||opts.user||opts.status;
  if(key==='tasks'&&scoped){
   filters=scopeMemory[key+'Filters']={batch:opts.batch||'',user:opts.user||'',status:opts.status||''};
@@ -79,16 +103,14 @@ function render(el,key,opts={}){
  }
  function coverage(rows){
   const levels=P.levels,obs=dedup(rows),formal=byKind(rows,F),trials=byKind(rows,T),a=dedup(formal),b=dedup(trials);
-  const months=[];for(let dt=new Date(r.from.slice(0,7)+'-01');iso(dt)<=r.to&&months.length<600;dt.setUTCMonth(dt.getUTCMonth()+1))months.push(iso(dt).slice(0,7));
-  const pool=P.s.pool.filter(c=>months.includes(c.completion_date.slice(0,7))),fp=pool.filter(c=>c.type===F);
-  const poolDates=unique(pool.map(c=>c.completion_date)).sort(),missing=months.filter(m=>!poolDates.some(t=>t.startsWith(m)));
+  const {fp,poolDates,missing}=P.coveragePool(r.from,r.to);
   const confirmedRows=formal.filter(x=>confirmed(x.course)),unverified=formal.filter(x=>!confirmed(x.course));
   const pendingTypes=unverified.length?'<div class="cv-pending row between"><div><strong>正式课 · 课型待确认　'+unverified.length+' 份评分 / '+classIds(unverified)+' 节课</strong><div class="small">已计入看课量，暂不计入课型覆盖。仅统计所选时段的常规打分。</div></div>'+btn('查看待确认明细',()=>details(unverified,'正式课 · 课型待确认'),'btn tiny')+'</div>':'';
   const fpmap=group(fp.filter(confirmed),combo),watch=group(confirmedRows,x=>combo(x.course)),all=[...unique([...fpmap.keys(),...watch.keys()])].sort();
   const lookup=new Map(all.map(k=>{let [level,lesson_type]=k.split('|'),available=fpmap.get(k)||[],list=watch.get(k)||[],num=classIds(list),target=Math.min(P.s.target||3,available.length);return [k,{level,lesson_type,available,list,num,target,gap:Math.max(0,target-num)}]}));
   const groups=[...lookup.values()],known=groups.filter(g=>g.target),seen=known.filter(g=>g.num),gap=known.filter(g=>g.gap),met=known.length-gap.length;
-  const rate=!missing.length&&known.length?pct(seen.length,known.length):'—';
-  const basis=missing.length?'部分月份缺少完课池，仅显示已观察范围及已导入课型，未计算整体覆盖率。':'覆盖范围只按所选月份已导入、有完课的级别与课型组合计算。';
+  const rate=!missing&&known.length?pct(seen.length,known.length):'—';
+  const basis=missing?'部分月份缺少完课池，仅显示已观察范围及已导入课型，未计算整体覆盖率。':'覆盖范围只按所选月份已导入、有完课的级别与课型组合计算。';
   const caption=note(basis+(poolDates.length?' 池内完课 '+e(poolDates[0])+' 至 '+e(poolDates.at(-1))+'，共 '+poolDates.length+' 天。':''));
   const inList=g=>P.s.basket.filter(x=>x.level===g.level&&x.lesson_type===g.lesson_type&&(x.lesson||'')===(g.lesson||''));
   const add=g=>{
@@ -112,13 +134,13 @@ function render(el,key,opts={}){
     const list=scopedRows(l),u=classIds(scopedRows(l,T)),v=classIds(scopedRows(l,F));
     return '<button class="cv-lev" '+evt(()=>details(list,l+' · 看课明细'))+'><b>'+l+'</b><span class="cv-track"><i style="width:'+u/max*100+'%"></i><i style="width:'+v/max*100+'%"></i></span><span class="cv-t">'+u+'</span><span class="cv-f">'+v+'</span><b>'+(u+v)+'</b></button>';
    }).join('');
-   return cards([['已完成常规打分',rows.length+' 次','同一节课多人打分，分别计次'],['已观察课堂',obs.length+' 节课','体验课 '+b.length+' 节课 · 正式课 '+a.length+' 节课'],['正式课 Lesson ID',unique(a.map(x=>lesson(x.course))).length+' 个','按级别和课程内容去重'],['正式课课型覆盖率',rate,missing.length?'缺少完整月份的完课池':seen.length+' / '+known.length+' 个池内组合']])+
+   return cards([['已完成常规打分',rows.length+' 次','同一节课多人打分，分别计次'],['已观察课堂',obs.length+' 节课','体验课 '+b.length+' 节课 · 正式课 '+a.length+' 节课'],['正式课 Lesson ID',unique(a.filter(x=>x.course.lesson).map(x=>lesson(x.course))).length+' 个','按级别和课程内容去重'],['正式课课型覆盖率',rate,missing?'缺少完整月份的完课池':seen.length+' / '+known.length+' 个池内组合']])+
    pendingTypes+'<div class="grid2">'+card('已观察课堂 · 级别分布','<div class="cv-levels"><div class="cv-lev muted small"><span>级别</span><span>单位 · 节课</span><span class="cv-t">体验课</span><span class="cv-f">正式课</span><span>合计</span></div>'+mix+'</div>'+note('点击任一级别查看课堂及打分人。'),nav('details','看课明细 →'))+
    card('正式课 · 级别与课型',P.table(['级别','已看课型','池内已看 / 可看（种）','达到目标'],levels.map(l=>{
     const s=known.filter(x=>x.level===l),f=groups.filter(x=>x.level===l&&x.num);
     return [l,btn(f.length+' 种',()=>details(confirmedRows.filter(x=>x.course.level===l),l+' · 正式课已确认课型')),s.length?n(s,g=>g.num)+' / '+s.length:'—',s.length?n(s,g=>!g.gap)+' 种':'—'];
    }))+caption,nav('formal','查看矩阵 →'))+'</div>'+
-   card('看课节奏 · 按打分月份','<div class="cv-months">'+P.table(['月份','常规打分（次）','已看课堂（节课）','体验课（节课）','正式课（节课）','正式课 Lesson ID（个）',''],[...group(rows,x=>x.scoreDay.slice(0,7))].map(([m,list])=>[e(m),list.length,classIds(list),classIds(byKind(list,T)),classIds(byKind(list,F)),unique(byKind(list,F).map(x=>lesson(x.course))).length,btn('展开明细',()=>details(list,m))]),'该时段尚未完成常规打分')+'</div>'+note('各月分别去重。跨月重复观察的同一课堂，在总计中只算一次。'),links(rows));
+   card('看课节奏 · 按打分月份','<div class="cv-months">'+P.table(['月份','常规打分（次）','已看课堂（节课）','体验课（节课）','正式课（节课）','正式课 Lesson ID（个）',''],[...group(rows,x=>x.scoreDay.slice(0,7))].map(([m,list])=>[e(m),list.length,classIds(list),classIds(byKind(list,T)),classIds(byKind(list,F)),unique(byKind(list,F).filter(x=>x.course.lesson).map(x=>lesson(x.course))).length,btn('展开明细',()=>details(list,m))]),'该时段尚未完成常规打分')+'</div>'+note('各月分别去重。跨月重复观察的同一课堂，在总计中只算一次。'),links(rows));
   }
 
   if(key==='trial'){
@@ -145,7 +167,7 @@ function render(el,key,opts={}){
     card('还需观察的正式课',P.table(['级别','课型','已看（节课）','目标（节课）','还差','操作'],gap.sort((x,y)=>x.num-y.num).map(g=>[e(g.level),btn(g.lesson_type,()=>explain(g)),g.num,g.target,P.badge(g.gap+' 节课','warn'),add(g)]),known.length?'已导入的正式课组合均达到观察目标。':'未导入对应时段的正式课。')+note('可先核实当前批次尚未完成的任务，再按需加入补看。'),nav('retest','查看补看与复测 →'));
   }
   if(key==='lessons'){
-   const activeMap=group(formal,x=>lesson(x.course)),poolMap=group(fp,lesson),keys=unique([...poolMap.keys(),...activeMap.keys()]).sort(asc);
+   const activeMap=group(formal.filter(x=>x.course.lesson),x=>lesson(x.course)),poolMap=group(fp.filter(c=>c.lesson),lesson),keys=unique([...poolMap.keys(),...activeMap.keys()]).sort(asc);
    const list=keys.map(k=>{
     const arr=activeMap.get(k)||[],supply=poolMap.get(k)||[],c=arr[0]?.course||supply[0];
     return {...c,arr,supply,count:classIds(arr)};
@@ -153,7 +175,7 @@ function render(el,key,opts={}){
    const viewed=list.filter(x=>x.count&&x.supply.length),unseen=list.filter(x=>!x.count&&x.supply.length);
    const select=list.filter(x=>matches(x)&&(!filters.state||({new:!x.count,seen:x.count,repeat:x.count>1})[filters.state])&&(!filters.sub||filters.sub===x.lesson_type));
    const lessonRows=select.map(x=>[x.level,x.lesson_type,x.lesson,x.supply.length,x.count,x.arr[0]?.scoreDay||'']);
-   return cards([['已看 Lesson ID',activeMap.size+' 个','正式课 · 按级别与 ID 去重'],['重复观察的 Lesson ID',n(list,x=>x.count>1)+' 个','有两节及以上不同课堂的 ID'],['池内未观察的 Lesson ID',unseen.length+' 个','已导入的课件范围'],['已导入范围覆盖率',missing.length?'—':pct(viewed.length,poolMap.size),viewed.length+' / '+poolMap.size+' 个池内 ID']])+
+   return cards([['已看 Lesson ID',activeMap.size+' 个','正式课 · 按级别与 ID 去重'],['重复观察的 Lesson ID',n(list,x=>x.count>1)+' 个','有两节及以上不同课堂的 ID'],['池内未观察的 Lesson ID',unseen.length+' 个','已导入的课件范围'],['已导入范围覆盖率',missing?'—':pct(viewed.length,poolMap.size),viewed.length+' / '+poolMap.size+' 个池内 ID']])+
     pendingTypes+card('正式课 Lesson ID · 观察范围',note('默认观察上月初至今天的两个月，优先扩展不同课程内容。有问题的课可重复观察，无需每月看完全部 ID。')+caption+
      '<div class="row cv-control">'+sel('level','级别',levels)+sel('state','观察情况',[['new','未观察'],['seen','已观察'],['repeat','重复观察']])+sel('sub','课型',unique(list.map(x=>x.lesson_type)).sort())+search()+reset()+'</div>'+
      pageRows(select,['级别','课型','Lesson ID','池内课堂（节课）','已看课堂','最后打分日','操作'],x=>[e(x.level),e(x.lesson_type),'<b>'+e(x.lesson)+'</b>',x.supply.length||'—',x.count?P.badge(x.count+' 节课','good'):P.badge('未观察','warn'),e(x.arr[0]?.scoreDay||'—'),x.count?btn('查看课堂',()=>details(x.arr,x.level+' · Lesson '+x.lesson)):add(x)]),
@@ -218,7 +240,7 @@ function render(el,key,opts={}){
     card('实际工作量 · '+work.length+' 次',mark.map((k,i)=>'<div class="cv-work"><b>'+e(P.kinds[k])+'</b>'+bar(counts[i],work.length,['var(--teal)','var(--blue)','var(--amber)'][i])+'<b>'+counts[i]+' 次</b></div>').join('')+note('按打分完成日计次，覆盖 '+unique(work.map(x=>x.user_id)).length+' 位打分人。'+workloadNote+'试打分和上线跟踪打分单列工作量，不计入常规覆盖。'),nav('people','按打分人查看 →'))+'</div>'+
     card('近期下发批次',batchTable(groups.slice(0,4)),nav('batches','全部批次 →'));
   }
-  const selected=tasks.filter(t=>(!filters.status||filters.status===t.status)&&(!filters.batch||filters.batch===t.batch_id)&&(!filters.purpose||filters.purpose===effective(t))&&matches(t.course,t.assigned_to));
+  const selected=tasks.filter(t=>(!filters.limit||filters.limit.has(t.id))&&(!filters.status||filters.status===t.status)&&(!filters.batch||filters.batch===t.batch_id)&&(!filters.purpose||filters.purpose===effective(t))&&matches(t.course,t.assigned_to));
   const manageable=t=>P.isAdmin()&&P.s.tasks.includes(t)&&t.status==='pending'&&!t.score_id&&!t.draft&&(!P.visibleStatus||P.visibleStatus(t)==='pending');
   const candidates=t=>P.s.members.filter(m=>m.user_id&&(t.purpose==='practice'?m.active&&!m.deleted&&m.role!=='admin'&&m.compare_role==='regular'&&m.practice:P.isAssignee(m)&&!m.practice)&&m.user_id!==t.assigned_to&&!P.s.scores.some(r=>r.user_id===m.user_id&&r.course.class_id===t.class_id)&&!P.s.tasks.some(v=>v!==t&&v.class_id===t.class_id&&v.assigned_to===m.user_id&&v.status!=='cancelled'));
   const manage=t=>{
@@ -274,7 +296,8 @@ function render(el,key,opts={}){
   };
   const head=['下发时间（北京）','原批次名','打分人','任务状态','打分完成日','看课类型','级别','课型','Lesson ID','Class ID','任务目的'];
   const row=t=>[published(t),t.label,P.who(t.assigned_to),kinds[t.status],score(t)?.scoreDay||'—',P.kinds[effective(t)],t.course.level,t.course.lesson_type,t.course.lesson,t.class_id,(t.tags||[]).join('、')||'—'];
-  return metrics(stats(selected))+card('任务明细 · '+selected.length+' 条',
+  const scopeTag=filters.limit?'<div class="row between note" style="margin-bottom:12px">'+P.badge('管理总览 · '+filters.limitLabel,'blue')+btn('解除限定',()=>{delete filters.limit;delete filters.limitLabel;page=0;draw()})+'</div>':'';
+  return scopeTag+metrics(stats(selected))+card('任务明细 · '+selected.length+' 条',
    '<div class="row cv-control">'+btn('任务管理与 Excel 导入',()=>P.legacy('tasks-admin'),'btn tiny')+sel('batch','批次',groups.map(([id,ts])=>[id,ts[0].label]))+commonFilters()+sel('status','状态',Object.entries(kinds))+sel('purpose','看课类型',Object.entries(P.kinds))+search()+reset()+'</div>'+
    pageRows(selected,['任务操作','课堂','打分人','状态','级别 / 课型','原批次名','实际下发（北京）','看课类型','任务目的','打分完成日'],t=>{
     const a=row(t).map(e);

@@ -4,7 +4,7 @@ const s=P.s,$=id=>document.getElementById(id),{e,table,badge,drawer,close,toast}
 const icons=['M3 11L12 3L21 11V21H15V14H9V21H3Z','M3 5H21V18H3ZM9 21H15M12 18V21M7 11L10 14L16 8','M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z','M4 4V20H21M8 16V12M13 16V5M18 16V9','M5 3H19Q21 3 21 5V16Q21 18 19 18H10L4 22V18H3V5Q3 3 5 3ZM12 7V10M12 14V14.1','M20 9A8.5 8.5 0 1 0 20 15M20 4V9H15M8 12L11 15L16 10','M4 6H9M13 6H20M4 12H13M17 12H20M4 18H6M10 18H20M13 6A2 2 0 1 1 9 6A2 2 0 1 1 13 6M17 12A2 2 0 1 1 13 12A2 2 0 1 1 17 12M10 18A2 2 0 1 1 6 18A2 2 0 1 1 10 18'];
 const icon=i=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[i]+'"/></svg>';
 const groups=[
- ['管理员首页','',{home:'今日概览'}],
+ ['管理员首页','',{home:'管理总览'}],
  ['我的工作台','个人工作台只处理分配给本人的任务。',{mine:'我的任务',grade:'打分',mylog:'我的记录'}],
  ['分配与覆盖','从已观察课堂出发，检查批次执行情况，再规划下一次看课。',{overview:'看课总览',trial:'体验课覆盖',formal:'正式课覆盖',lessons:'Lesson ID 覆盖',details:'看课明细'},{execution:'执行总览',batches:'批次记录',people:'打分人执行',tasks:'任务明细'},{calendar:'规划与日历',pool:'完课池',basket:'待分配清单',assign:'智能分配',drafts:'分配方案与发布'},{retest:'补看与复测'}],
  ['分数看板','按完课时间观察质量。常规看课计入对比，上线跟踪打分和试打分分别查看。',{scores:'分数总览',scoreLevels:'分级与课型',dimensions:'八个维度',versions:'版本对比',testing:'上线跟踪打分',scoreRows:'评分明细与标记',archive:'历史存档'}],
@@ -113,7 +113,7 @@ function mountPanel(el,name){
   frame.title=panelNames[route]||panelNames[name];
  };
  view.timer=setTimeout(()=>{if(view===panel&&!message.hidden) view.fail('加载超时，请检查网络后重试。')},45000);
- frame.src='./index.html?panel=20261220-2#'+name;
+ frame.src='./index.html?panel=20261220-3#'+name;
  el.appendChild(frame)
 }
 P.connectPanel=win=>{
@@ -194,7 +194,7 @@ function draw(){
  if(admin)$('sideNav').innerHTML=groups.map(([a,b,g],k)=>(k===1?'<div class="navlabel">看课工作</div>':k===3?'<div class="navlabel">分析与校准</div>':k===6?'<div class="navlabel">管理</div>':'')+menuBtn(Object.keys(g)[0],icon(k)+a,i===k?'active':'')).join('');
 
  $('path').textContent=name;$('leaf').textContent=obj[active];
- $('heading').innerHTML='<div><h1>'+e(active==='home'?'教学质量工作台':!admin?(m?.name||'')+' · '+obj[active]:name)+'</h1><p>'+e(active==='home'?''+P.today+'　·　综合查看执行、覆盖与质量，安排下一批任务。':desc)+'</p></div><div class="row">'+(history.length?'<button class="ghost tiny" id="last">← 返回上一页</button>':'')+(i===2||!i?menuBtn('basket','待分配清单<span data-bcount></span>')+menuBtn('assign','＋ 创建分配','primary'):admin&&i===1?'<button type="button" id="allTeamScores" class="primary">查看全员打分记录 →</button>':i===3?menuBtn('scoreRows','调整看课类型','primary'):i===4?menuBtn('retest','查看补看与复测'):i===5?menuBtn('scoreRows','查看评分明细'):'')+'</div>';
+ $('heading').innerHTML='<div><h1>'+e(active==='home'?'管理总览':!admin?(m?.name||'')+' · '+obj[active]:name)+'</h1><p>'+e(active==='home'?'按下发日看执行，按打分完成日看工作量与覆盖，按完课日看质量。':desc)+'</p></div><div class="row">'+(history.length?'<button class="ghost tiny" id="last">← 返回上一页</button>':'')+(i===2||!i?menuBtn('basket','待分配清单<span data-bcount></span>')+menuBtn('assign','＋ 创建分配','primary'):admin&&i===1?'<button type="button" id="allTeamScores" class="primary">查看全员打分记录 →</button>':i===3?menuBtn('scoreRows','调整看课类型','primary'):i===4?menuBtn('retest','查看补看与复测'):i===5?menuBtn('scoreRows','查看评分明细'):'')+'</div>';
  if($('allTeamScores'))$('allTeamScores').onclick=()=>{if(P.isAdmin()){P.scoreReviewers.reset();P.go('scoreRows',{user_id:''})}};
  if($('last'))$('last').onclick=()=>{if(!mayLeave())return;let prev=history.pop();active=prev.active;args=prev.args;draw();window.scrollTo?.(0,prev.y||0)};
  $('zones').hidden=i!==2;$('zones').innerHTML=i!==2?'':sub.map((o,k)=>menuBtn(Object.keys(o)[0],'<b>0'+(k+1)+'</b>'+labels[k],k===j?'active':'')).join('');

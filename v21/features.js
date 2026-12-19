@@ -87,58 +87,6 @@ P.detail=id=>{
 
 ;
 (function(){
-const {e,badge,bar,pct,avg}=P;
-function trend(records){
- const dates=[...new Set(records.map(r=>r.course.completion_date))].sort().slice(-8);
- if(!dates.length)return '<p class="empty">本月暂无常规评分</p>';
- const colors=['#08796f','#4e79cb'],types=['体验课','正式课'];
- const g=types.map(t=>dates.map(d=>records.filter(r=>r.course.type===t&&r.course.completion_date===d)));
- const min=Math.min(50,Math.floor(Math.min(...records.map(r=>r.total))/10)*10);const x=i=>dates.length===1?260:44+i*455/(dates.length-1),y=n=>157-(n-min)*135/(100-min);
- let svg='<svg role="img" aria-label="近八个有评分的完课日，体验课和正式课日均分" viewBox="0 0 535 196" style="display:block;width:100%;max-height:242px">';
- for(let a=min;a<=100;a+=(min<40?20:10))svg+='<path d="M37 '+y(a)+' H510" stroke="#e5ebef" stroke-dasharray="4 4"/><text x="26" y="'+(y(a)+4)+'" font-size="11" fill="#698096" text-anchor="end">'+a+'</text>';
- dates.forEach((d,i)=>svg+='<text x="'+x(i)+'" y="181" text-anchor="middle" font-size="11.5" fill="#617488">'+e(d.slice(5).replace('-','/'))+'</text>');
- g.forEach((series,k)=>{let prev=null;series.forEach((rs,i)=>{if(!rs.length){prev=null;return}
- const v=avg(rs.map(z=>z.total)),pt=[x(i),y(+v)];
- if(prev)svg+='<path d="M'+prev.join(' ')+' L'+pt.join(' ')+'" stroke="'+colors[k]+'" stroke-width="2.5" fill="none"/>';
- svg+='<circle cx="'+pt[0]+'" cy="'+pt[1]+'" r="4.4" fill="'+colors[k]+'" stroke="white" stroke-width="1.7"><title>'+dates[i]+' · '+types[k]+' '+v+' 分 / '+rs.length+' 节</title></circle>';prev=pt;})});
- return '<div class="row" style="margin:10px 0 4px">'+types.map((t,k)=>{const z=records.filter(r=>r.course.type===t);return '<span class="small muted"><i class="dot" style="background:'+colors[k]+'"></i>'+t+'　<b style="color:var(--ink)">'+(z.length?avg(z.map(r=>r.total))+' 分':'暂无评分')+'</b> · '+z.length+' 节课</span>'}).join('')+'</div>'+svg+'</svg><p class="small muted">图示最近 8 个有评分的完课日，图例为本月均分和样本量。</p>';
-}
-P.pages.home=el=>{
- if(!P.isAdmin()||P.isWorkbench?.())return;
- const s=P.s,m=P.today.slice(0,7),month=+m.slice(-2)+' 月',current=d=>typeof d==='string'&&d.startsWith(m)&&d<=P.today;
- const raw=s.scores.filter(r=>r.kind==='regular'),problems=raw.flatMap(P.issueRows);
- const waiting=problems.filter(it=>it.syncState==='ready');
- // Filter by scoring month before deduplicating a classroom reviewed more than once.
- const obs=[...new Map(raw.filter(x=>current(x.scoreDay)).map(r=>[r.course.class_id,r])).values()];
- const qual=P.regular().filter(x=>current(x.course.completion_date));
- const pool=s.pool.filter(c=>current(c.completion_date)&&c.type==='正式课'&&c.lesson_type&&c.lesson_type!=='课型待确认'&&!/^(topic|onboarding)$/i.test(c.lesson_type));
- const weekly=s.tasks.filter(t=>t.purpose==='regular'&&t.kind==='weekly'&&t.status!=='cancelled').sort((a,b)=>String(b.published_at||'').localeCompare(String(a.published_at||'')));
- const latest=weekly[0],set=latest?weekly.filter(t=>t.batch_id===latest.batch_id):[],done=set.filter(t=>t.status==='done').length,active=set.filter(t=>t.status==='pending'||t.status==='started').length;
- const history=s.archive?.length||0;
- const snapshot='<aside class="homeSnapshot"><div><b>V2.1 评分记录</b><span>'+s.scores.length+' 份评分 · 常规 '+raw.length+' 份 · 常规问题 '+problems.length+' 条</span><p>按打分日统计工作量，按完课日观察质量。试打分、上线跟踪打分和历史记录分别统计。</p></div><button class="link" data-jump="archive">历史记录 '+history+' 份 →</button></aside>';
- const fixes=s.fixes.filter(f=>!['已解决','暂停'].includes(f.status)),ready=fixes.filter(f=>f.status==='已优化，等待复测');
- const counts=P.levels.map(l=>{const types=new Set(pool.filter(c=>c.level===l).map(c=>c.lesson_type)),seen=new Set(obs.filter(r=>r.course.type==='正式课'&&r.course.level===l&&types.has(r.course.lesson_type)).map(x=>x.course.lesson_type));return [l,types.size,seen.size]});
- const base=counts.reduce((a,c)=>a+c[1],0),hit=counts.reduce((a,c)=>a+c[2],0),tf=obs.filter(r=>r.course.type==='正式课').length;
- const header=(t,b,r)=>'<div class="row between"><h3>'+t+'</h3><button class="link small" data-jump="'+r+'">'+b+' →</button></div>';
- const todo=(t,detail,n,r,tone)=>'<button class="todo" data-mode="'+(t==='待补看组合'?'missing':t==='优化后复测'?'ready':'')+'" data-jump="'+r+'"><span><b>'+t+'</b><small>'+detail+'</small></span><span>'+badge(n,tone)+'　›</span></button>';
- const rate=set.length?100*done/set.length:0;
- const metrics=[['本月已看常规课堂',obs.length+' 节课','正式课 '+tf+' 节课　·　体验课 '+obs.filter(r=>r.course.type==='体验课').length+' 节课','overview','课'],['正式课覆盖',base?hit+' / '+base+' 个':'—','已看组合 / 已导入池内组合','formal','级'],['最近固定批完成率',pct(done,set.length),'任务 '+set.length+' 节课　·　已完成 '+done+' 节课','batches','批'],['已登记复测问题',fixes.length+' 项','已优化，等待复测 '+ready.length+' 项','retest','复']];
- el.innerHTML=snapshot+'<div class="grid4 homeStats">'+metrics.map(([k,n,h,r],i)=>'<button class="metric homeK" data-jump="'+r+'"><span class="row between">'+k+'<i class="ki k'+i+'">↗</i></span><strong>'+n+'</strong><small>'+h+'</small></button>').join('')+'</div>'+
- '<div class="homePair"><div class="card">'+header('最近固定批 · 常规任务','批次详情','batches')+'<div class="row"><b>'+e(latest?.label||'未下发')+'</b>'+(latest?badge(active?'执行中':'已结束',active?'good':''):'')+'</div>'+
- '<div class="ringGroup"><div class="pie" style="background:conic-gradient(var(--teal) '+rate+'%, #e5eef2 0)"><div><strong>'+pct(done,set.length)+'</strong><small>已完成</small></div></div><div>'+(set.length?s.members.map((u,i)=>{const tt=set.filter(t=>t.assigned_to===u.user_id);if(!tt.length)return '';const n=tt.filter(t=>t.status==='done').length;return '<div class="lineStat"><b>'+e(u.name)+'</b>'+bar(n,tt.length)+'<span>'+n+' / '+tt.length+'</span></div>'}).join(''):'<span class="small muted">暂无常规固定批次</span>')+'</div></div><div class="softfoot"><span>待打分 '+set.filter(t=>t.status==='pending').length+'　·　打分中 '+set.filter(t=>t.status==='started').length+'　·　失效 '+set.filter(t=>t.status==='expired').length+'</span><button class="link" data-jump="people">按人查看 ›</button></div></div>'+
- '<div class="card">'+header('正式课覆盖进度','查看矩阵','formal')+'<div class="muted small">'+month+'按打分日期统计，分母为已导入的级别与课型组合。</div><div class="levelLines">'+counts.map(([l,b,n])=>'<div class="lineStat"><b>'+l+'</b>'+bar(n,b,n===b?'var(--teal)':'#5b87c6')+'<span>'+(b?n+' / '+b:'—')+'</span></div>').join('')+'</div><div class="softfoot"><span>'+(base?'仍有 '+(base-hit)+' 个组合未观察':'暂无该月课程池')+'</span><button class="link" data-jump="calendar">查看规划 ›</button></div></div></div>'+
- '<div class="homePair"><div class="card">'+header('常规评分趋势','分数看板','scores')+'<span class="small muted">'+month+'完课 · 按 Class ID 去重 · 排除上线跟踪打分和试打分</span>'+trend(qual)+'</div>'+
- '<div class="card">'+header('跟进事项','待分配清单','basket')+
- todo('待补看组合','含下批将失效的未完成固定任务',TQARetest.build({...P.ctx(),month:m,prev:TQAPlanData.monthShift(m)}).deficits.length+' 项','retest','warn')+
- todo('优化后复测','查看可用的新版本课堂',ready.length+' 项','retest','good')+
- todo('待整理问题','仅常规看课 · 涉及 '+new Set(waiting.map(r=>r.course.class_id)).size+' 节课',waiting.length+' 条','sync','blue')+
- todo('上线跟踪打分','查看版本上线初期的独立样本',s.scores.filter(r=>r.kind==='test').length+' 条','testing','blue')+
- todo('试打分','查看练习数量和校准反馈',s.scores.filter(r=>r.kind==='practice').length+' 条','practice','warn')+'</div></div>';
-};
-})();
-
-;
-(function(){
 'use strict';
 const pages=['scores','scoreLevels','dimensions','versions','testing','scoreRows'];
 const trial='体验课',formal='正式课', colors=['var(--teal)','var(--blue)'];
@@ -158,6 +106,7 @@ const avg=(a,f=r=>r.total)=>a.length?a.reduce((s,r)=>s+Number(f(r)),0)/a.length:
 const mean=(a,f)=>a.length?avg(a,f).toFixed(1):'—';
 const split=a=>[trial,formal].map(t=>a.filter(r=>r.course.type===t));
 const dedup=a=>[...by(a,uid).values()].map(v=>({...v[0],total:avg(v),s:P.dims.map((_,i)=>avg(v,r=>r.s[i])),_src:v}));
+P.classMeans=dedup; // Shared with the management overview, after date and type filters.
 const orig=a=>a.flatMap(r=>r._src||[r]);
 const shift=(d,n)=>new Date(+new Date(d+'T00:00:00Z')+n*86400000).toISOString().slice(0,10);
 const monday=d=>shift(d,-((new Date(d+'T00:00:00Z').getUTCDay()+6)%7));
@@ -205,6 +154,12 @@ for(const page of pages)P.pages[page]=(el,opts={})=>{
  const {e,badge,table}=P, raw=page==='scoreRows',test=page==='testing',compare=!raw&&!test;
  const withIds=Array.isArray(opts.ids);
  const f=withIds||!compare?base():standard;
+ if(opts.homeFilter){
+   // Start from the selected period. A stale version or reviewer must not narrow a home card.
+   reviewers.reset();
+   const {from,to,axis,level,course}=opts.homeFilter;
+   Object.assign(f,base(),{from,to,axis:raw&&axis==='score'?'score':'done',level:level||'',course:course||''});
+ }
  f.user=reviewers.current(opts);
  if(!withIds&&raw)Object.assign(f,{batch:opts.batch||'',kind:opts.kind==='all'?'':opts.kind||''});
  let scope=withIds?new Set(opts.ids):null,idx=0,unit='auto',lessonLevel='',onlyLowest=false,open=false,marked=new Set(),extraOnly=false,dim=0,group='level',baseline='',next='',lastChanged=[];

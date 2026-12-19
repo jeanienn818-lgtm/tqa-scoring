@@ -49,7 +49,7 @@ function route(s){
  if(mountedAs&&mountedAs!==s.uid)remove();
  if(!mountedAs){
   mountedAs=s.uid;
-  frame.src='./management.html?v=20261220-2'
+  frame.src='./management.html?v=20261220-3'
  }
  frame.hidden=false;document.body.classList.add('console-open');
 }
