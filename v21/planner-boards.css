@@ -1,0 +1,40 @@
+#tqPlan .tpb {display:grid;gap:16px;font-variant-numeric:tabular-nums;min-width:0}
+#tqPlan .tpb-card,#tqPlan .tpb [data-tpb-detail]{min-width:0;scroll-margin-top:105px}
+#tqPlan .tpb [data-tpb-detail]:empty{display:none}
+#tqPlan .tpb h3:not(:first-child){margin-top:20px}
+#tqPlan .tpb p{overflow-wrap:anywhere}
+#tqPlan .tpb-table{max-width:100%;max-height:590px;overflow:auto;margin:14px 0}
+#tqPlan .tpb-table td,#tqPlan .tpb-table th{white-space:nowrap;vertical-align:middle}
+#tqPlan .tpb-table td:first-child,#tqPlan .tpb-table th:first-child{text-align:left}
+#tqPlan .tpb-table thead th{position:sticky;top:0;z-index:1}
+#tqPlan .tpb-table td:has(.tpb-text){min-width:150px}
+#tqPlan .tpb-table progress{width:100%;height:5px;display:block;accent-color:#087e75;margin-top:3px}
+#tqPlan .tpb-table .tpb-ratio small{margin-left:4px;color:#567085}
+#tqPlan .tpb-table .tpb-text{min-width:240px;max-width:390px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;font-weight:400;text-align:left}
+#tqPlan .tpb-link{background:transparent;color:#08726b;font-weight:650;font-size:inherit;text-align:left;cursor:pointer;line-height:1.55;min-height:0;padding:4px 1px;border:0;box-shadow:none}
+#tqPlan .tpb-link:hover{text-decoration:underline;text-underline-offset:3px}
+#tqPlan .tpb-matrix :is(td,th){padding:5px;text-align:center}
+#tqPlan .tpb-matrix td:first-child{font-size:13px;font-weight:650;max-width:190px;white-space:normal;overflow-wrap:anywhere;position:sticky;left:0;background:#fff}
+#tqPlan .tpb-matrix thead th:first-child{left:0;z-index:2}
+#tqPlan .tpb-cell{display:grid;width:100%;min-width:86px;min-height:56px;padding:7px;line-height:1.35;justify-items:center;cursor:pointer;background:#eff3f7;color:#546779;border:1px solid transparent;border-radius:8px;box-shadow:none;transition:border-color .15s}
+#tqPlan .tpb-cell strong{font-size:15px;color:inherit;font-weight:700}
+#tqPlan .tpb-cell small{color:inherit;font-size:11px}
+#tqPlan .tpb-cell.ok{color:#07675e;background:#e2f5ee}
+#tqPlan .tpb-cell.lost{color:#983731;background:#fceae8}
+#tqPlan .tpb-cell.rare{color:#974915;background:#ffe9cf}
+#tqPlan .tpb-cell.part{color:#82591e;background:#fff4cf}
+#tqPlan .tpb-cell:hover{border-color:currentColor}
+#tqPlan .tpb-na{color:#b2bdc1}
+#tqPlan .tpb-empty{text-align:center;padding:23px 10px;color:#62788a;background:#f6f9fa;border-radius:9px;margin:10px 0}
+#tqPlan .tpb-fold{margin:12px 0;min-width:0}
+#tqPlan .tpb-fold>summary{cursor:pointer;font-weight:600;color:#166966}
+#tqPlan .tpb-table .tpb-fold{margin:0}
+#tqPlan .tpb-filters{margin-top:12px;align-items:flex-end}
+#tqPlan .tpb-filters label{display:grid;gap:5px;min-width:115px;flex:1 0 115px}
+#tqPlan .tpb-filters label select{width:100%;max-width:100%;min-width:0}
+#tqPlan .tpb-chart{overflow-x:auto;background:linear-gradient(180deg,#f6fafb,#fff);border:1px solid #dde8ed;border-radius:9px;margin:15px 0 6px}
+#tqPlan .tpb-chart svg{display:block;width:100%}
+@media(max-width:680px){
+ #tqPlan .tpb-matrix td:first-child{max-width:108px;font-size:11px}
+ #tqPlan .tpb-filters label{min-width:90px}
+}

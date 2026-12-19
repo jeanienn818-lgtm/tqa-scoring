@@ -118,10 +118,10 @@ function errMsg(e){ if(e&&e.friendly) return e.message; const m=(e&&(e.message||
   return m||'操作失败，请稍后再试'; }
 
 /* ---------------- routing ---------------- */
-const VIEWS=['score','mine','review','sync','low-reasons','high-reasons','board','setup','tasks-mine','tasks-admin','highlights'];
+const VIEWS=['score','mine','review','sync','low-reasons','high-reasons','board','setup','tasks-mine','tasks-admin','planner','highlights'];
 function route(){
   let v=location.hash.slice(1); if(VIEWS.indexOf(v)<0) v='score';
-  if((v==='board'||v==='setup'||v==='low-reasons'||v==='high-reasons'||v==='tasks-admin'||v==='highlights') && !S.isAdmin) v='score';
+  if((v==='board'||v==='setup'||v==='low-reasons'||v==='high-reasons'||v==='planner'||v==='tasks-admin'||v==='highlights') && !S.isAdmin) v='score';
   if(v==='review' && !S.isAdmin && !S.isExpert) v='score';
   if(v==='sync' && !S.isAdmin && !S.canSync) v='score';
   const signedOut=!S.uid, denied=!!S.uid&&!S.member;
@@ -132,6 +132,7 @@ function route(){
   document.querySelectorAll('[data-view]').forEach(el=>el.hidden=!show||el.dataset.view!==v);
   document.querySelectorAll('.tabs a').forEach(a=>{ if(a.dataset.v===v) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
   if(!show) return;
+  if(v==='planner' && S.isAdmin) window.TQAPlanner.open({S,API,esc,toast,errMsg,revName,fromDb,isTrial,readLow:r=>DIMS.flatMap((d,i)=>reasonKind(r,i)==="low"?reasonItemsOf(r,i).map(item=>[d.n+" "+r.s[i]+" 分",item.start,item.end,item.text].filter(Boolean).join(" · ")):[])});
   if(v==='tasks-mine') U.renderTasks(false); if(v==='tasks-admin') U.renderTasks(true); if(v==='highlights') U.renderHighlightsBoard(); if(v==='mine') renderMine(); if(v==='review') renderReview(); if(v==='sync') loadSync(); if(v==='low-reasons'||v==='high-reasons') renderReasonBoard(v); if(v==='board') renderBoard(); if(v==='setup') renderSetup();
 }
 window.addEventListener('hashchange',route);
@@ -461,11 +462,11 @@ function revName(id){ if(id==='import:regular') return '首批 · 打分者';
 function revKind(id){ if(id.indexOf('import:')===0) return '首批导入'; const m=memberById(id)||{}; return m.is_owner?'管理员（所有者）':m.is_admin?'管理员':'打分者'; }
 function roleOf(id){ if(id.indexOf('import:')===0) return id.slice(7); const m=memberById(id); return m?m.compare_role:'none'; }
 const ROLE_TXT={regular:'常规打分者',expert:'专家',none:'不参与对比'};
-function isTrial(r){
+function isTrial(r,state=S){
   if(r.rubric!==RUBRIC||r.import_role||!r.user_id||!r.createdAt) return false;
-  if(Object.prototype.hasOwnProperty.call(S.trialLabels,r.id)) return S.trialLabels[r.id];
+  if(Object.prototype.hasOwnProperty.call(state.trialLabels,r.id)) return state.trialLabels[r.id];
   const at=new Date(r.createdAt).getTime();
-  return S.trialPeriods.some(p=>p.user_id===r.user_id && at>=new Date(p.started_at).getTime() &&
+  return state.trialPeriods.some(p=>p.user_id===r.user_id && at>=new Date(p.started_at).getTime() &&
     (!p.ended_at || at<new Date(p.ended_at).getTime()));
 }
 /* ---------------- administrator reason dashboards ---------------- */
@@ -1172,7 +1173,7 @@ async function afterLogin(session){
   S.isExpert=S.member.compare_role==='expert'; S.canSync=!!(S.isAdmin||S.member.can_sync);
   document.querySelector('.tabs a[data-v="sync"]').hidden=!S.canSync;
   document.querySelector('.tabs a[data-v="tasks-mine"]').hidden=false;
-  document.querySelectorAll('.tabs a[data-v="tasks-admin"],.tabs a[data-v="highlights"]').forEach(a=>a.hidden=!S.isAdmin);
+  document.querySelectorAll('.tabs a[data-v="tasks-admin"],.tabs a[data-v="planner"],.tabs a[data-v="highlights"]').forEach(a=>a.hidden=!S.isAdmin);
   document.querySelectorAll('.tabs a[data-v="board"],.tabs a[data-v="setup"]').forEach(a=>a.hidden=!S.isAdmin);
   document.querySelectorAll('.tabs a[data-v="low-reasons"],.tabs a[data-v="high-reasons"]').forEach(a=>a.hidden=!S.isAdmin);
   document.querySelector('.tabs a[data-v="review"]').hidden=!(S.isAdmin||S.isExpert);
@@ -1201,8 +1202,8 @@ async function loadData(){
   }
   await loadTasks();
 }
-function clearState(){ U.clearSession(); S.editMember=null; S.resetFor=null; Object.assign(S,{canSync:false,issuesBy:{},syncItems:null,syncState:{},openRow:null,openPair:null,uid:null,email:'',member:null,isAdmin:false,isOwner:false,isExpert:false,myName:'',mine:[],all:[],members:[],trialPeriods:[],trialLabels:{},trialReady:false,feedbacks:[],reasonOverrides:{},entryReasonOverrides:{},reasonLoadError:'',needName:false,renaming:false,editing:null,tasks:[],myTasks:[],fromTask:null,cmpOpen:null,cmpData:{}});
-  document.querySelectorAll('.tabs a[data-v="tasks-mine"],.tabs a[data-v="tasks-admin"],.tabs a[data-v="highlights"]').forEach(a=>a.hidden=true);
+function clearState(){ window.TQAPlanner?.clear(); U.clearSession(); S.editMember=null; S.resetFor=null; Object.assign(S,{canSync:false,issuesBy:{},syncItems:null,syncState:{},openRow:null,openPair:null,uid:null,email:'',member:null,isAdmin:false,isOwner:false,isExpert:false,myName:'',mine:[],all:[],members:[],trialPeriods:[],trialLabels:{},trialReady:false,feedbacks:[],reasonOverrides:{},entryReasonOverrides:{},reasonLoadError:'',needName:false,renaming:false,editing:null,tasks:[],myTasks:[],fromTask:null,cmpOpen:null,cmpData:{}});
+  document.querySelectorAll('.tabs a[data-v="tasks-mine"],.tabs a[data-v="tasks-admin"],.tabs a[data-v="planner"],.tabs a[data-v="highlights"]').forEach(a=>a.hidden=true);
   document.querySelector('.tabs a[data-v="review"]').hidden=true; document.querySelector('.tabs a[data-v="sync"]').hidden=true;
   document.querySelectorAll('.tabs a[data-v="low-reasons"],.tabs a[data-v="high-reasons"],.tabs a[data-v="board"],.tabs a[data-v="setup"]').forEach(a=>a.hidden=true); }
 async function logout(){ try{ await API.signOut(); }catch(_){} clearState(); resetForm(false); paintWho(); location.hash='score'; route(); }

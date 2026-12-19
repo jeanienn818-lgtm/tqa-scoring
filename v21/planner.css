@@ -1,0 +1,79 @@
+/* Scoped to the admin route; inherit the existing V2.1 theme. */
+#tqPlan{--tp:#0b736b;--tp-wash:color-mix(in srgb,var(--tp) 8%,var(--surface));--tp-ink:color-mix(in srgb,var(--tp) 61%,var(--fg));width:100%;min-width:0;font-variant-numeric:tabular-nums}
+#tqPlan [hidden]{display:none!important}
+#tqPlan *{box-sizing:border-box}
+#tqPlan .tp-head{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:2px 0 19px}
+#tqPlan .tp-head h1{font-size:25px;letter-spacing:.6px}
+#tqPlan .tp-overline{letter-spacing:1.6px;font-size:11px;font-weight:700;color:var(--tp-ink)}
+#tqPlan .tp-tabs{display:flex;overflow-x:auto;gap:2px;border-bottom:1px solid var(--line);background:var(--surface);border-radius:9px 9px 0 0;padding:4px 8px 0}
+#tqPlan .tp-tabs button{flex:auto;white-space:nowrap;cursor:pointer;background:none;border:0;border-bottom:3px solid transparent;padding:12px 10px;color:var(--muted);font-size:14px;font-weight:600}
+#tqPlan .tp-tabs button[aria-pressed=true],#tqPlan .tp-tabs button:hover{color:var(--tp-ink);border-color:var(--tp)}
+#tqPlan .tp-meta,#tqPlan .tp-note{font-size:12.5px;color:var(--muted);line-height:1.65;overflow-wrap:anywhere}
+#tqPlan .tp-meta{padding:11px 4px 16px}
+#tqPlan #tpContent{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;min-width:0}
+#tqPlan .tp-card{border:1px solid var(--line);background:var(--surface);padding:18px 20px;border-radius:12px;min-width:0;overflow-wrap:anywhere;box-shadow:0 3px 9px #122a4204}
+#tqPlan .tp-card+.tp-card{margin-top:14px}
+#tqPlan #tpContent>.tp-card+.tp-card,#tqPlan .tpb>.tp-card+.tp-card{margin-top:0}
+#tqPlan .tp-card>*+*,#tqPlan .tp-tip>*+*{margin-top:12px}
+#tqPlan .tp-card>.tp-row>*{margin-top:0}
+#tqPlan .tp-row,#tqPlan .tp-checks{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+#tqPlan .tp-row:has(>label){align-items:flex-end}
+#tqPlan :is(h2,h3){font-size:17px;line-height:1.6}
+#tqPlan h2{font-size:19px}
+#tqPlan h4{font-size:14px}
+#tqPlan :is(.tp-grid,.tp-kpis,.tp-six){display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:12px}
+#tqPlan .tp-six{grid-template-columns:repeat(6,minmax(0,1fr))}
+#tqPlan .tp-kpis{grid-template-columns:repeat(auto-fit,minmax(min(100%,142px),1fr));gap:9px}
+#tqPlan .tp-kpi{padding:15px;background:var(--tp-wash);border-radius:9px;display:flex;flex-flow:column;gap:3px;min-width:0}
+#tqPlan .tp-kpi strong{font-size:24px;color:var(--tp-ink);letter-spacing:-.3px;line-height:1.4}
+#tqPlan small{font-size:12px;color:var(--muted)}
+#tqPlan .tp-kpi small:first-child{font-weight:600;font-size:13px}
+#tqPlan label{font-size:13px;display:flex;flex-direction:column;gap:5px;min-width:0;color:var(--muted);font-weight:500}
+#tqPlan :is(input:not([type=checkbox]),select,textarea){padding:8px 10px;border:1px solid var(--line);background:var(--surface);color:var(--fg);border-radius:7px;min-height:38px;min-width:0;max-width:100%;font-size:14px;line-height:1.4}
+#tqPlan input[type=checkbox]{width:15px;height:15px;accent-color:var(--tp);margin:0;flex:none}
+#tqPlan :is(input,select,button):disabled{opacity:.52;cursor:not-allowed}
+#tqPlan label:has(input[type=checkbox]),#tqPlan .tp-inline{flex-direction:row;align-items:center;gap:7px;cursor:pointer}
+#tqPlan textarea{width:100%}
+#tqPlan .tp-checks{margin-top:7px;gap:8px 15px}
+#tqPlan .tp-sub{padding:13px;border-radius:8px;background:var(--bg)}
+#tqPlan .tp-type{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:8px}
+#tqPlan .tp-type label{max-width:calc(100% - 65px);overflow-wrap:anywhere}
+#tqPlan .tp-type input[type=number]{width:63px;min-height:32px;font-size:13px;padding:5px 6px}
+#tqPlan .tp-btn{font:600 13px/1.55 var(--body);cursor:pointer;padding:8px 13px;color:var(--tp-ink);background:var(--surface);border:1px solid var(--line);border-radius:7px;white-space:nowrap}
+#tqPlan .tp-btn:hover:not(:disabled){border-color:var(--tp);background:var(--tp-wash)}
+#tqPlan .tp-btn.primary{color:white;background:#0a7168;border-color:#0a7168}
+#tqPlan .tp-btn.primary:hover:not(:disabled){background:#075851}
+#tqPlan .tp-table{border:1px solid var(--line);overflow:auto;max-height:540px;max-width:100%;border-radius:9px;margin-block:10px}
+#tqPlan table{border-spacing:0;border-collapse:separate;font-size:13px;width:100%;min-width:0}
+#tqPlan :is(th,td){padding:10px 12px;text-align:left;vertical-align:middle;border-bottom:1px solid var(--line);white-space:nowrap}
+#tqPlan th{background:var(--sunk);color:var(--muted);position:sticky;top:0;z-index:1;font-weight:650}
+#tqPlan td:has(div){white-space:normal;min-width:110px}
+#tqPlan tr:last-child td{border-bottom:0}
+#tqPlan tbody tr:hover td{background:var(--tp-wash)}
+#tqPlan .tp-badge{font-size:12px;display:inline-flex;background:var(--accent-soft);color:var(--accent);padding:3px 8px;border-radius:5px;white-space:nowrap}
+#tqPlan .tp-badge.good{background:var(--good-soft);color:var(--good)}
+#tqPlan .tp-badge.warn{background:var(--warn-soft);color:var(--warn)}
+#tqPlan .tp-badge.bad{background:var(--bad-soft);color:var(--bad)}
+#tqPlan :is(.tp-tip,.tp-warn){border-radius:8px;background:var(--tp-wash);padding:12px 15px;line-height:1.75;font-size:13px}
+#tqPlan .tp-warn{background:var(--warn-soft)}
+#tqPlan summary{color:var(--tp-ink);font-weight:600;cursor:pointer;font-size:14px}
+#tqPlan details[open]>summary{margin-bottom:12px}
+#tqPlan .tp-fold{padding-top:13px;border-top:1px solid var(--line)}
+#tqPlan .tp-fold>*+*{margin-top:10px}
+#tqPlan #pa-result{scroll-margin-top:95px}
+#tqPlan :is(#pa-result,#pa-info,#tpReport):empty{display:none}
+#tqPlan .tpb .tpb-matrix td:first-child{background:var(--surface)}
+#tqPlan .tpb .tpb-link{color:var(--tp-ink)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) #tqPlan{--tp:#6ccabd}}
+:root[data-theme=dark] #tqPlan{--tp:#6ccabd}
+@media(max-width:650px){
+ #tqPlan .tp-card{padding:14px 12px}
+ #tqPlan .tp-head h1{font-size:21px}
+ #tqPlan .tp-kpis,#tqPlan .tp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ #tqPlan .tp-grid:has(.tp-sub),#tqPlan form .tp-grid{grid-template-columns:1fr}
+ #tqPlan .tp-six{grid-template-columns:repeat(3,minmax(0,1fr))}
+ #tqPlan .tp-row label{max-width:100%}
+ #tqPlan .tp-kpi strong{font-size:20px}
+ #tqPlan .tp-kpi{padding:11px}
+ #tqPlan .tp-meta{font-size:12px}
+}
