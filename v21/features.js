@@ -79,6 +79,17 @@ P.detail=id=>{
  (r.issue&&r.kind!=='practice'?'<button class="link" id="viewIssue">查看对应问题记录 →</button>':''),'V2.1 · 按原八维权重计算，满分 100 分');
  $('playScore').onclick=()=>{if(P.isAdmin()&&!P.isWorkbench()&&s.scores.includes(r))P.replay(c)};
  P.bindFeedback(drawerBody,r);
+ if(P.lessonTypes.canConfirm(r)){
+  const button=document.createElement('button');
+  button.type='button';button.className='primary tiny';button.textContent='确认课型';
+  button.onclick=()=>P.lessonTypes.open(r,()=>P.detail(id));
+  $('adjust').before(button);
+ }else if(r.lessonConfirmation){
+  const label=document.createElement('small');
+  label.className='muted';
+  label.textContent=r.lessonConfirmation.source==='completion_export'?'课型已按完课清单补录':'课型已由管理员确认';
+  $('adjust').before(label);
+ }
  $('adjust').onclick=()=>P.mark([r.id],()=>{P.refresh();P.detail(id)});
  if($('viewIssue'))$('viewIssue').onclick=()=>P.go('issues',{ids:[r.id]});
  return drawerBody;
@@ -383,7 +394,7 @@ for(const page of pages)P.pages[page]=(el,opts={})=>{
     '<div class="sv-pair">'+e(P.who(r.user_id))+'<small>'+e(t?.label||'独立记录')+'</small></div>',
     '<b>'+e(r.total)+'</b>',
     '<div class="sv-wide small">'+e(r.history?.at(-1)?.reason||r.note||'—')+'</div>',
-    '<div class="row">'+btn('详情',()=>P.detail(r.id),'link')+btn('标记',()=>mark([r.id]),'link')+'</div>'];});
+    '<div class="row">'+btn('详情',()=>P.detail(r.id),'link')+(P.lessonTypes.canConfirm(r)?btn('确认课型',()=>P.lessonTypes.open(r,P.close),'link'):'')+btn('标记',()=>mark([r.id]),'link')+'</div>'];});
    const go=d=>{idx+=d;paint()};
    const controls='<div class="row between sv-follow"><span class="small muted">每页 '+size+' 条 · 共 '+records.length+' 份评分</span><div class="row">'+btn('上一页',()=>go(-1),'btn tiny',idx===0)+'<span class="small">'+(records.length?idx+1:0)+' / '+(records.length?last+1:0)+'</span>'+btn('下一页',()=>go(1),'btn tiny',idx===last)+'</div></div>';
    const links=records.length?'<div class="row">'+(one('regular').length?jump(one('regular'),'查看常规分数 →','scores'):'')+(one('test').length?jump(one('test'),'查看上线跟踪打分 →','testing'):'')+(records.some(hasIssue)?jump(records.filter(hasIssue),'查看关联问题 →','issues'):'')+'</div>':'';

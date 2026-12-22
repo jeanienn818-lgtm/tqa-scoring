@@ -33,16 +33,33 @@ P.beijing=v=>{if(!v)return '';let str=String(v).replace(' ','T');if(/[zZ]$|[+-]\
 P.replay=c=>{guard();try{const u=new URL(c.url);if(!/^https?:$/.test(u.protocol)||u.username||u.password)throw Error();window.open(u.href,'_blank','noopener,noreferrer')}catch{toast('该课堂没有可用的回放链接。')}};
 async function checked(req){const {data,error}=await req;guard();if(error)throw Object.assign(Error(error.message||'读取失败，请刷新。'),{code:error.code});return data}
 P.rpc=async(name,args)=>{guard();return checked(sb.rpc(name,args))};
+const lessonTable='tqa_lesson_confirmations_v21';
+P.saveLessonConfirmation=async({class_id,level,lesson},lesson_type)=>{
+ guard();
+ return checked(sb.from(lessonTable).insert({class_id,level,lesson,lesson_type}).select('lesson_type').single());
+};
 P.previewBatch=p=>P.rpc('preview_scoring_batch_v21',p);
 P.publishBatch=(p,tracking)=>P.rpc('tqa_publish_plan_v21',{...p,p_tracking:!!tracking,p_expected_rev:rev});
-async function list(name,order){const out=[];for(let i=0;;i+=500){const rows=await checked(sb.from(name).select('*').order(order).range(i,i+499));out.push(...rows);if(rows.length<500)return out}}
+async function list(name,...order){
+ const out=[];
+ for(let i=0;;i+=500){
+  let query=sb.from(name).select('*');
+  for(const key of order)query=query.order(key);
+  const rows=await checked(query.range(i,i+499));
+  out.push(...rows);if(rows.length<500)return out;
+ }
+}
 let loaded=false,seq=0,rev=0,base='',saving=Promise.resolve(),timer,conflict=false;
 const snapshot=()=>JSON.stringify(D.pack(s));
 const dirty=()=>loaded&&base!==snapshot();
 P.refreshData=async()=>{
  guard();const n=++seq,initial=!loaded;
- const [data,changes,tracking,plans]=await Promise.all([window.loadTQAData(sb,uid),list('tqa_rating_changes_v21','rev'),list('tqa_tracking_batches_v21','batch_id'),initial?list('tqa_planning_v21','id'):[]]);
+ const [data,changes,tracking,plans,confirmations]=await Promise.all([
+  window.loadTQAData(sb,uid),list('tqa_rating_changes_v21','rev'),list('tqa_tracking_batches_v21','batch_id'),
+  initial?list('tqa_planning_v21','id'):[],list(lessonTable,'class_id','level','lesson')
+ ]);
  guard();if(n!==seq)throw Error('数据更新中，请稍后重试。');
+ P.lessonTypes.apply(data.scores,confirmations);
  const month=s.month||data.month,tracked=new Set(tracking.map(x=>x.batch_id)),byScore=new Map(data.scores.map(r=>[r.id,r]));
  for(const t of data.tasks){if(tracked.has(t.batch_id)){t.purpose='test';const r=byScore.get(t.score_id);if(r&&r.kind!=='practice')r.kind='test'}}
  for(const change of changes){

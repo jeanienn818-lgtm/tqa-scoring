@@ -80,7 +80,12 @@ function render(el,key,opts={}){
  const details=(rows,title='已观察课堂')=>{
   const all=[...rows].sort(byDate),regular=all.filter(x=>x.kind==='regular');
   const inside=links(regular)+note('共 '+all.length+' 份打分，涉及 '+classIds(all)+' 节课。点击课堂编号查看记录。')+
-    P.table(['Class ID','级别 / 课型','Lesson ID','打分日期','打分人'],all.map(x=>[btn(x.course.class_id,()=>P.detail(x.id)),e(x.course.level)+'<br>'+tag(x.course.lesson_type),e(x.course.lesson),e(x.scoreDay),e(P.who(x.user_id))]),'暂无已完成的常规打分');
+    P.table(['Class ID','级别 / 课型','Lesson ID','打分日期','打分人'],all.map(x=>[
+      btn(x.course.class_id,()=>P.detail(x.id)),
+      e(x.course.level)+'<br>'+(P.lessonTypes.canConfirm(x)
+        ?btn('确认课型',()=>P.lessonTypes.open(x,()=>details(rows,title)),'primary tiny')
+        :tag(x.course.lesson_type)),e(x.course.lesson),e(x.scoreDay),e(P.who(x.user_id))
+    ]),'暂无已完成的常规打分');
   open(title,inside);
  };
  const links=rows=>rows.length?'<div class="row">'+nav('scoreRows','查看分数',{ids:rows.map(r=>r.id)},'btn tiny')+nav('issues','查看问题',{ids:rows.map(r=>r.id)},'btn tiny')+'</div>':'';
