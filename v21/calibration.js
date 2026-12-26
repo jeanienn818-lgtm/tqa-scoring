@@ -195,6 +195,7 @@ function page(el,key,opts={}){
    state.index=k==='prev'?state.index-1:k==='next'?state.index+1:0;draw()
   });
  }
+ el.refreshScores=draw;
  draw()
 }
 for(const key of ['review','alignment','practice'])P.pages[key]=(el,opts)=>page(el,key,opts);

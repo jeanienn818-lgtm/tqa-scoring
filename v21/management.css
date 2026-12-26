@@ -549,3 +549,9 @@ button[disabled]{pointer-events:none}
  .panel-open #main{padding-top:10px}.panel-open #heading h1{font-size:19px}
  .panel-open #heading p{display:none}.panel-open #heading,.panel-open #tabbar{margin-bottom:7px}
 }
+
+/* Keep save warnings visible in preference to the dashboard check time. */
+#saveState.idle:has(+ #scoreCheck:not([hidden])),#saveState:not(.idle)+#scoreCheck{display:none}
+#scoreCheck{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap;margin-right:4px}
+#scoreCheck.problem{color:var(--red)}
+@media(max-width:530px){#scoreCheck{font-size:11px;margin-right:0}}

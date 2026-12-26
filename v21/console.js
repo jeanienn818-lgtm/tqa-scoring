@@ -17,7 +17,7 @@ groups.forEach(([name,desc,...sub],i)=>sub.forEach((obj,j)=>Object.keys(obj).for
 let active='home',args={},history=[];
 const menuBtn=(dest,name,cls='')=>'<button type="button" data-jump="'+dest+'" class="'+cls+'">'+name+'</button>';
 
-const state=(msg,error=false)=>{$('saveState').textContent=msg;$('saveState').classList.toggle('problem',error)};
+const state=(msg,error=false)=>{$('saveState').textContent=msg;$('saveState').classList.toggle('idle',msg==='已同步');$('saveState').classList.toggle('problem',error)};
 function unavailable(err){
  close();$('sideNav').innerHTML='';$('heading').innerHTML='';$('tabbar').innerHTML='';$('zones').innerHTML='';
  $('bodyPane').innerHTML='<section class="card"><h2>未能打开管理工作区</h2><p>'+e(err?.message||'请从已登录的管理员首页进入。')+'</p><div class="row"><a target="_top" href="./#board">进入原版管理</a>　<a target="_top" href="./#manage">返回管理员首页</a><button id="retry">重新载入</button></div></section>';
@@ -348,6 +348,7 @@ P.bindFeedback=(el,r)=>{let b=$('feedbackSend');if(!b)return;b.onclick=async()=>
 }};
 
 P.pages.mine=P.pages.mylog=el=>{
+ el.refreshScores=()=>P.pages[active](el);
  const mine=s.tasks.filter(t=>t.assigned_to===uid),rows=s.scores.filter(r=>r.user_id===uid),pending=mine.filter(t=>['pending','started'].includes(t.status)),expired=mine.filter(t=>t.status==='expired');
  const log=active==='mylog';
  el.innerHTML=P.kpis([['待处理',pending.length+' 节课'],['我的评分',rows.length+' 份'],['已失效',expired.length+' 节课']])+'<div class="card"><div class="row between"><h3>'+(log?'我的评分':'我的待处理任务')+'</h3><button class="primary" id="openMine">'+(log?'查看或修改本期记录':'进入我的任务并打分')+' →</button></div>'+
@@ -383,7 +384,7 @@ function draw(){
  // Replace each content element so event handlers from a previous module cannot remain active.
  $('bodyPane').innerHTML='<section id="page" data-page="'+active+'"></section>';
  const el=$('page');try{if(args.panel)mountPanel(el,args.panel);else P.pages[active](el,args)}catch(err){el.innerHTML='<div class="warn">当前页加载失败。'+e(err.message)+'</div>';console.error(err);P.lastError=err}
- counts();
+ counts();autoScores.schedule();
 }
 P.routes=routes;P.refresh=draw;P.go=(route,op={})=>{
  if(!Object.hasOwn(routes,route)||!P.isAdmin())return toast('当前视角无法访问该页面。');
@@ -395,8 +396,104 @@ $('dismiss').onclick=close;$('veil').onclick=ev=>{if(ev.target===$('veil'))close
 document.addEventListener('keydown',ev=>{if(ev.key==='Escape'){close();document.body.classList.remove('navopen')}if(ev.key==='Tab'&&!$('veil').hidden){const a=Array.from($('sheet').querySelectorAll('button,input,select,textarea,summary')).filter(t=>!t.disabled&&t.offsetParent);if(ev.shiftKey&&document.activeElement===a[0]){ev.preventDefault();a.at(-1)?.focus()}else if(!ev.shiftKey&&document.activeElement===a.at(-1)){ev.preventDefault();a[0]?.focus()}}});
 $('menu').onclick=()=>document.body.classList.toggle('navopen');$('navscrim').onclick=()=>document.body.classList.remove('navopen');
 
+// Only dashboards with an explicit repaint function opt in. The editor frames,
+// assignment planner and any unsaved local plan are never reloaded by this timer.
+function scoreWatcher(){
+ const period=120000,retry=30000,wait=5000,label=$('scoreCheck');
+ let handle,running=false,due=0,baseline=null,stopped=false,lastInput=0;
+ const visible=()=>!stopped&&!document.hidden&&navigator.onLine!==false&&P.isAdmin();
+ function dashboard(){
+  const page=$('page');
+  return loaded&&!panel&&typeof page?.refreshScores==='function'?page:null
+ }
+ function ready(page){
+  if(!page||page!==dashboard()||!visible()||conflict||!$('veil').hidden||
+     document.querySelector('dialog[open]')||document.body.classList.contains('navopen'))return false;
+  if(Date.now()-lastInput<1200||document.activeElement?.matches('input,select,textarea,[contenteditable=true]')||
+     window.getSelection()?.isCollapsed===false)return false;
+  // Some filters (custom date ranges and free text) have an explicit Apply button.
+  if([...page.querySelectorAll('input[type=date],input[type=search],input[type=text],input:not([type])')].some(x=>x.value!==x.defaultValue))return false;
+  return !dirty()
+ }
+ function status(msg,problem=false){
+  label.textContent=msg;
+  label.classList.toggle('problem',problem);
+ }
+ function checkedAt(){
+  status('评分已检查 '+P.beijing(new Date().toISOString()).slice(11,16));
+  due=Date.now()+period
+ }
+ function remember(){
+  // A partial editor read must not acknowledge changes to other dashboard data.
+  baseline=new Map(raw.allScores.map(r=>[r.id,r.updated_at]));
+  checkedAt()
+ }
+ function schedule(delay=0){
+  clearTimeout(handle);
+  label.hidden=!dashboard();
+  if(stopped||label.hidden||running||!baseline)return;
+  if(navigator.onLine===false){status('离线，等待重连',true);return}
+  if(visible())handle=setTimeout(check,Math.max(delay,due-Date.now(),0))
+ }
+ function repaint(page){
+  const x=window.scrollX,y=window.scrollY;
+  const scrollable=()=>[...page.querySelectorAll('div,section')].filter(n=>n.scrollWidth>n.clientWidth+1||n.scrollHeight>n.clientHeight+1);
+  const offsets=scrollable().map(n=>[n.scrollLeft,n.scrollTop]);
+  const expanded=[...page.querySelectorAll('details')].map(n=>n.open);
+  page.refreshScores();
+  page.querySelectorAll('details').forEach((n,i)=>{if(expanded[i]!=null)n.open=expanded[i]});
+  scrollable().forEach((n,i)=>{if(offsets[i]){n.scrollLeft=offsets[i][0];n.scrollTop=offsets[i][1]}});
+  window.scrollTo(x,y)
+ }
+ async function check(){
+  if(running||stopped)return;
+  const page=dashboard();
+  if(!ready(page)){schedule(wait);return}
+  const current=()=>ready(page);
+  running=true;
+  try{
+   const session=await API.session();
+   if(session?.user?.id!==uid)throw Error('登录状态已变化');
+   if(!current())return;
+   // Only the last changed row's key and time plus a count, never a list of scores.
+   const {data,count,error}=await sb.from('scores_v21').select('id,updated_at',{count:'exact'})
+    .order('updated_at',{ascending:false}).order('id',{ascending:false}).range(0,0);
+   if(!current())return;
+   if(error||!Number.isInteger(count)||!Array.isArray(data)||data.length!==(count?1:0)||
+      (count&&(!data[0].id||!data[0].updated_at)))throw Error('无法核对评分变化');
+   const latest=data[0];
+   if(count===baseline.size&&(!latest||baseline.get(latest.id)===latest.updated_at)){
+    checkedAt();return
+   }
+   // Revalidate access and check again for user activity before committing the
+   // complete snapshot. Never navigate, submit a form or overwrite local planning.
+   await P.refreshData(null,{},current);
+   if(!current())return;
+   repaint(page);remember()
+  }catch{
+   if(current()){
+    status('检查失败，稍后重试',true);
+    due=Date.now()+retry
+   }
+  }finally{
+   running=false;schedule(wait)
+  }
+ }
+ function wake(){schedule()}
+ function activity(){lastInput=Date.now()}
+ function stop(){stopped=true;clearTimeout(handle)}
+ function resume(){stopped=false;schedule()}
+ for(const name of ['pointerdown','keydown','input','wheel'])document.addEventListener(name,activity,{capture:true,passive:true});
+ document.addEventListener('visibilitychange',wake);
+ for(const name of ['online','offline','focus'])window.addEventListener(name,wake);
+ window.addEventListener('pagehide',stop);
+ window.addEventListener('pageshow',resume);
+ return {remember,schedule}
+}
+const autoScores=scoreWatcher();
+
 $('reload').onclick=async()=>{if(!mayLeave())return;if(panel)panel.dirty=false;if(!loaded)return location.reload();if(!dirty()||await P.persist())location.reload();else if(confirm('当前窗口的修改未保存。放弃这些修改并读取服务器版本？')){loaded=false;location.reload()}};
 $('signOut').onclick=()=>P.legacy('logout');$('openOriginal').onclick=()=>leaveWorkspace('tasks-admin');
-try{await P.refreshData();draw()}catch(err){P.lastError=err;unavailable(err)}
+try{await P.refreshData();autoScores.remember();draw()}catch(err){P.lastError=err;unavailable(err)}
 finally{host.ready?.(window,uid)}
 })();

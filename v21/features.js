@@ -429,6 +429,7 @@ for(const page of pages)P.pages[page]=(el,opts={})=>{
    const k=b.dataset.smark;b.checked?marked.add(k):marked.delete(k);paint();
   });
  }
+ el.refreshScores=paint;
  paint();
 };
 })();
@@ -440,7 +441,7 @@ const {s,e,kpis,table,opts,toast}=P;
 P.pages.archive=(el,o={})=>{
  const allowed=()=>P.isAdmin()&&!P.isWorkbench?.();
  if(!allowed())return;
- const reviewers=P.scoreReviewers,all=s.archive||[],dedup=rows=>new Set(rows.map(x=>x.course.class_id)).size;
+ const reviewers=P.scoreReviewers,dedup=rows=>new Set(rows.map(x=>x.course.class_id)).size;
  const version=x=>x.rubric==='Unspecified'?'未标注标准':x.rubric;
  const field=(name,title,options,value='')=>'<label class="field"><span>'+title+'</span><select '+(name==='User'?'data-sf="user" ':'')+'id="arch'+name+'">'+opts(options,value)+'</select></label>';
  el.innerHTML='<div class="sv"><div class="card sv-archive-filter"><div class="row between sv-title"><h3>历史评分存档</h3>'+P.badge('只读 · 独立统计','blue')+'</div>'+
@@ -453,7 +454,7 @@ P.pages.archive=(el,o={})=>{
   if(!allowed())return;
   const user=get('User').value,lv=get('Lv').value,ver=get('Ver').value;
   const match=x=>(!user||x.user_id===user)&&(!lv||x.course.level===lv);
-  const a=all.filter(x=>match(x)&&(!ver||version(x)===ver)).sort((x,y)=>String(y.viewDay).localeCompare(String(x.viewDay)));
+  const a=(s.archive||[]).filter(x=>match(x)&&(!ver||version(x)===ver)).sort((x,y)=>String(y.viewDay).localeCompare(String(x.viewDay)));
   const combined=a.length+(ver?0:s.scores.filter(match).length);
   get('Kpi').innerHTML=kpis([['存档记录',a.length+' 条',dedup(a)+' 节课 · 按课堂去重'],...['V1.9','未标注标准'].map(v=>{const g=a.filter(x=>version(x)===v);return [v,g.length+' 条',dedup(g)+' 节课']}),
    ver?['涉及打分者',new Set(a.map(x=>x.user_id)).size+' 人','当前筛选范围']:[user||lv?'各标准合计':'全库评分',combined+' 条','含 V2.1 及试打分']]);
@@ -468,6 +469,7 @@ P.pages.archive=(el,o={})=>{
  }
  get('User').onchange=get('Lv').onchange=get('Ver').onchange=()=>{if(allowed()){reviewers.set(get('User').value);page=0;refresh()}};
  get('Reset').onclick=()=>{if(!allowed())return;reviewers.reset();for(const k of ['User','Lv','Ver'])get(k).value='';page=0;refresh()};
+ el.refreshScores=refresh;
  refresh()
 };
 })();

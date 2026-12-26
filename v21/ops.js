@@ -37,7 +37,7 @@ P.coveragePool=(from,to)=>{
  return {fp:pool.filter(c=>c.type===F),poolDates,months,imported,missing:months-imported.size};
 };
 const scopeMemory={};let lastKey=0;
-function render(el,key,opts={}){
+function render(el,key,opts={},resume=null){
  if(!P.isAdmin()){el.textContent='仅管理员可查看。';return}
 
  const lane=sections.indexOf(key)>=5?'activity':key==='lessons'?'lesson':'coverage',issued=lane==='activity',byGrade=!issued;
@@ -49,7 +49,7 @@ function render(el,key,opts={}){
  const preset=lane==='lesson'?'近两个月':'本月';
  let r=scopeMemory[lane]||(scopeMemory[lane]={preset,from:ranges[preset][0],to:now});
  if(r.preset&&ranges[r.preset])[r.from,r.to]=ranges[r.preset];
- let filters=scopeMemory[key+'Filters']||(scopeMemory[key+'Filters']={});
+ let filters=resume?.filters||scopeMemory[key+'Filters']||(scopeMemory[key+'Filters']={});
  // Explicit drilldowns replace filters left by other visits, including search text.
  if(opts.homeFilter){
   const {type,level,user,batch,status,purpose}=opts.homeFilter;
@@ -66,7 +66,7 @@ function render(el,key,opts={}){
  }
  if(opts.from&&opts.to&&(r.from!==opts.from||r.to!==opts.to))Object.assign(r,{preset:'',from:opts.from,to:opts.to});
  if(key==='tasks'&&filters.batch&&!P.s.tasks.some(t=>t.batch_id===filters.batch&&day(t)>=r.from&&day(t)<=r.to))filters.batch='';
- let page=0, actions={};
+ let page=resume?.page||0, actions={};
  const evt=(f,ev='click')=>{let id=String(++lastKey);actions[id]=[ev,f];return 'data-cve="'+id+'"'};
  const bind=root=>root.querySelectorAll('[data-cve]').forEach(b=>{const a=actions[b.dataset.cve];if(a)b['on'+a[0]]=ev=>a[1](b,ev)});
  const btn=(txt,act,cls='link')=>'<button type="button" class="'+cls+'" '+evt(act)+'>'+e(txt)+'</button>';
@@ -310,6 +310,7 @@ function render(el,key,opts={}){
    })+note('已完成任务显示当前打分标记，未完成任务沿用批次用途。'),
    btn('导出任务清单',()=>P.csv('任务明细.csv',[[...head,'完课日','国家或地区','版本','老师','摄像头'],...selected.map(t=>[...row(t),t.course.completion_date,t.course.country,t.course.course_version,t.course.teacher,t.course.camera])]),'btn tiny'));
  }
+ el.refreshScores=()=>render(el,key,{},{filters,page});
  draw();
 }
 for(const key of sections)P.pages[key]=(el,opts)=>render(el,key,opts);
@@ -602,6 +603,7 @@ function makePage(page,el,input){
  const search=el.querySelector('#quSearch');
  if(search){search.onkeydown=ev=>{if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();applyQuery()}};search.onsearch=applyQuery}
  }
+ el.refreshScores=redraw;
  redraw();
 }
 for(const page of Object.keys(pages))P.pages[page]=(el,opts={})=>makePage(page,el,opts);

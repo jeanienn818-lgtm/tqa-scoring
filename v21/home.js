@@ -297,6 +297,7 @@ P.pages.home=(el,entry={})=>{
    if(d.ha!=null)actions[Number(d.ha)]?.();
   };
  }
+ el.refreshScores=()=>P.pages.home(el,entry);
  draw();
 };
 })();
