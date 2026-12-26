@@ -68,6 +68,16 @@ function makeApi(){
       if(error) throw error; if(!data||!data.ok) throw {friendly:true,message:(data&&data.error)||'操作失败'}; return true; },
     claim: async()=> (await un(sb.rpc('claim_membership_v21')))[0]||null,
     setMyName: name => un(sb.rpc('set_my_name',{p_name:name})),
+    // The index is enough to detect duplicate classes and label assignment rows.
+    // Join only the requesting member's own records and never preload pictures.
+    memberRecords:(uid,mode,cls)=>pageAll(()=>{
+      const fields=mode==='index'?'id,user_id,class_id,rubric,created_at,source,import_role,trial_score_labels_v21(is_trial)':
+        mode==='class'?'*,issues_v21(*)':'*,issues_v21(*),trial_score_labels_v21(is_trial),score_feedback_v21(*)';
+      let q=sb.from('scores_v21').select(fields).eq('user_id',uid);
+      if(mode!=='history')q=q.eq('rubric',RUBRIC);
+      if(mode==='class')q=q.eq('class_id',cls);
+      return q.order('created_at').order('id');
+    }),
     scores: uid => pageAll(()=>{ let q=sb.from('scores_v21').select('*').order('created_at'); if(uid) q=q.eq('user_id',uid); return q; }),
     insertScore: row => un(sb.from('scores_v21').insert(row).select().single()),
     updateScore: (id,row) => un(sb.from('scores_v21').update(row).eq('id',id).select().single()),
@@ -94,11 +104,11 @@ function makeApi(){
     addReview: cls => un(sb.rpc('add_review_task_v21',{p_class:cls})),
     addReviewScore: id => un(sb.rpc('add_review_score_v21',{p_score:id})),
     startReview: id => un(sb.rpc('start_review_task_v21',{p_id:id})),
-    trialPeriods: () => un(sb.from('trial_periods_v21').select('*').order('started_at')),
+    trialPeriods: uid => {const q=sb.from('trial_periods_v21').select('*').order('started_at');return un(uid?q.eq('user_id',uid):q)},
     setTrial: (id,enable,start) => un(sb.rpc('set_trial_v21',{p_user:id,p_enable:enable,p_start:start||null})),
     trialLabels: () => pageAll(()=>sb.from('trial_score_labels_v21').select('score_id,is_trial').order('score_id')),
     setTrialScore: (id,trial) => un(sb.rpc('set_trial_score_v21',{p_score:id,p_trial:trial})),
-    feedbacks: () => pageAll(()=>sb.from('score_feedback_v21').select('*').order('created_at')),
+    feedbacks: ids => pageAll(()=>{const q=sb.from('score_feedback_v21').select('*').order('created_at');return ids?q.in('score_id',ids):q}),
     addFeedback: (id,body) => un(sb.rpc('add_score_feedback_v21',{p_score:id,p_body:body})),
     reviewCompare: id => un(sb.rpc('review_compare_v21',{p_id:id})),
     issues: uid => pageAll(()=>{ let q=sb.from('issues_v21').select('*').order('created_at'); if(uid) q=q.eq('user_id',uid); return q; }),
@@ -133,7 +143,7 @@ function errMsg(e){ if(e&&e.friendly) return e.message; const m=(e&&(e.message||
 
 /* ---------------- routing ---------------- */
 const VIEWS=['score','mine','personal','personal-history','review','sync','low-reasons','high-reasons','board','setup','tasks-mine','tasks-admin','highlights'];
-let authEpoch=0, resolving=true, legacyStale=false, legacyPending=null;
+let authEpoch=0, resolving=true, legacyStale=false, legacyPending=null, memberPages=null;
 function route(){
   if(resolving)return;
   const shell=window.TQAShell;
@@ -184,6 +194,7 @@ function route(){
   document.querySelectorAll('[data-view]').forEach(el=>el.hidden=!show||el.dataset.view!==v);
   document.querySelectorAll('.tabs a').forEach(a=>{ if(a.dataset.v===(v==='personal-history'?'mine':v)) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
   if(!show){window.TQAShell?.route(S);return;}
+  if(memberPages){window.TQAShell?.route(S);memberPages.enter(v);return;}
   if(v==='score')showWorkspace();
   if(v==='personal'||v==='personal-history')study.render(v);
   if(v==='tasks-mine') U.renderTasks(false); if(v==='tasks-admin') U.renderTasks(true); if(v==='highlights') U.renderHighlightsBoard(); if(v==='mine'){
@@ -498,6 +509,7 @@ async function saveForm(e){
   return commitScore(row,iss);
 }
 async function commitScore(row,iss,pictures,finished){
+  const saveEpoch=authEpoch;
   const linked=S.editing&&S.mine.find(r=>r.id===S.editing);
   if(linked&&U.taskFor(linked)){
     Object.assign(row,{date:linked.date,type:linked.type,level:linked.level,lesson:linked.lesson,
@@ -512,19 +524,20 @@ async function commitScore(row,iss,pictures,finished){
       ...(finished?{p_pictures:pictures}:{}),
       p_issues:finished?iss:iss.map((x,pos)=>({id:x.id||null,time:x.time||null,description:x.description.trim(),root:x.root,priority:x.priority,pos}))
     });
-    if(S.uid!==uid)return;
+    if(S.uid!==uid||saveEpoch!==authEpoch)return;
     if(finished)await finished();
-    if(S.uid!==uid)return;
+    if(S.uid!==uid||saveEpoch!==authEpoch)return;
     const saved=fromDb(result.score);
     const put=arr=>{ const i=arr.findIndex(r=>r.id===saved.id); if(i>=0) arr[i]=saved; else arr.push(saved); };
     put(S.mine); if(S.isAdmin) put(S.all);
     S.issuesBy[saved.id]=result.issues||[];
+    memberPages?.changed(saved);
     toast(S.editing?'已保存修改':(wasTask?'已保存，复评任务已完成':'已保存'));
     if(finished)document.querySelector('[data-view="score"]').hidden=true;
     resetForm(false);
     U.setMineFilter('active');
     if(panel&&!wasTask){panel.saved();return;}
-    await loadData();
+    if(!memberPages)await loadData();
     if(S.uid===uid){location.hash=wasTask?'review':'tasks-mine';window.scrollTo(0,0);}
   }catch(err){ if(finished)throw Error(errMsg(err));toast(errMsg(err)); }
   finally{ btn.disabled=false; }
@@ -575,7 +588,7 @@ function renderMine(){
     if(act==='edit'){ loadIntoForm(r); return; }
     if(act==='del'){ if(!U.canEditScore(r)||U.taskFor(r))return;const b=e.target.closest('button');
       if(b.dataset.armed!=='1'){ b.dataset.armed='1'; b.textContent='确认删除'; setTimeout(()=>{ if(b.isConnected){ b.dataset.armed=''; b.textContent='删除'; } },3000); return; }
-      try{ await API.deleteScore(r.id); S.mine=S.mine.filter(x=>x.id!==r.id); S.all=S.all.filter(x=>x.id!==r.id); delete S.issuesBy[r.id]; toast('已删除'); renderMine(); }catch(e){ toast(errMsg(e)); } return; }
+      try{ await API.deleteScore(r.id); S.mine=S.mine.filter(x=>x.id!==r.id); S.all=S.all.filter(x=>x.id!==r.id); delete S.issuesBy[r.id]; memberPages?.changed(r,true); toast('已删除'); renderMine(); }catch(e){ toast(errMsg(e)); } return; }
     S.openRow=(S.openRow===r.id)?null:r.id; renderMine();
   };
 }
@@ -626,8 +639,8 @@ function reasonCards(records,nameOf){
   const section=(title,items)=>`<section class="evidence-group"><h4>${title} (${items.length})</h4>${items.length?`<ul>${items.join('')}</ul>`:'<p class="hint">—</p>'}</section>`;
   return `<div class="evidence-grid">${section('低分原因',groups.low)}${section('高分原因',groups.high)}${groups.legacy.length?section('原有原因（类别待确认）',groups.legacy):''}${groups.other.length?section('其他维度原因',groups.other):''}${section('问题记录',issues)}</div>`;
 }
-function feedbackPanel(scoreId, updatedAt, canWrite){
-  const list=S.feedbacks.filter(f=>f.score_id===scoreId);
+function feedbackPanel(scoreId, updatedAt, canWrite,feedbacks=S.feedbacks){
+  const list=feedbacks.filter(f=>f.score_id===scoreId);
   let h='<div class="feedback"><h3>评分反馈</h3>';
   h+=list.length?list.map(f=>`<div class="feedback-item"><b data-no-translate>${esc(f.author_name)}</b> · ${f.author_role==='admin'?'管理员':'专家'} · ${esc(localDay(f.created_at))}${updatedAt&&f.score_updated_at!==updatedAt?' · <span class="pill warn">记录此后已修改</span>':''}<div data-no-translate>${esc(f.body)}</div></div>`).join(''):'<p class="hint">暂无反馈</p>';
   if(canWrite) h+=`<form data-feedback="${esc(scoreId)}" class="row"><textarea name="body" maxlength="2000" required placeholder="写给打分者的具体反馈" style="min-width:240px;flex:1"></textarea><button class="btn sm primary" type="submit">发送反馈</button></form>`;
@@ -982,7 +995,8 @@ function cmpHtml(t){
   if(d.error) return `<div class="cmp">${esc(d.error)}</div>`;
   if(!d.length) return '<div class="cmp">没有找到常规打分者对这节课的记录（可能已被删除）。</div>';
   const pool=(S.isExpert?S.mine:allRecords().filter(r=>r.role==='expert')).filter(r=>r.rubric===RUBRIC);
-  const me=pool.find(r=>r.classId===t.class_id);
+  const fresh=memberPages?.comparisons.get(t.id);
+  const me=fresh?fresh.me:pool.find(r=>r.classId===t.class_id);
   const cols=[{n:S.isExpert?'专家（我）':'专家',s:me?me.s:[],total:me?me.total:null}]
     .concat(d.map(x=>({n:x.who,s:(x.s||[]).map(Number),total:x.total==null?null:Number(x.total)})));
   const e=cols[0], r=cols[1]; const df=(a,b)=>(typeof a==='number'&&typeof b==='number')?a-b:null;
@@ -991,7 +1005,7 @@ function cmpHtml(t){
     <tr><td><b>加权总分</b></td>${cols.map(c=>`<td class="num"><b>${f1(c.total)}</b></td>`).join('')}<td class="num${df(r.total,e.total)!=null&&Math.abs(df(r.total,e.total))>5?' low':''}"><b>${df(r.total,e.total)==null?'—':sgn(df(r.total,e.total))}</b></td></tr></tbody></table></div>`;
   if(!me) h+='<p class="hint">没找到专家对这节课的记录。</p>';
   h+=reasonCards((me?[{...me,who:'专家（我）'}]:[]).concat(d.map(x=>({...x,reasonEvidence:x.reason_evidence||{}}))),x=>x.who);
-  d.forEach(x=>{ h+=`<div style="white-space:pre-wrap"><b>${esc(x.who)}</b>${x.hl?`\n<b>亮点</b>\n${esc(x.hl)}`:''}${x.sugg?`\n<b>优化建议</b>\n${esc(x.sugg)}`:''}</div>${x.id?feedbackPanel(x.id,x.updated_at,true):''}`; });
+  d.forEach(x=>{ h+=`<div style="white-space:pre-wrap"><b>${esc(x.who)}</b>${x.hl?`\n<b>亮点</b>\n${esc(x.hl)}`:''}${x.sugg?`\n<b>优化建议</b>\n${esc(x.sugg)}`:''}</div>${x.id?feedbackPanel(x.id,x.updated_at,true,fresh?.notes):''}`; });
   return h+'</div>';
 }
 function taskRow(t,isOpen){
@@ -1062,6 +1076,7 @@ function renderReview(){
     if(act==='wk'){ const n=+b.dataset.d; S.rvWeek=n?addDays(S.rvWeek||monday(today()),n):null; renderReview(); return; }
     if(act==='start'&&t){ try{ await startTask(t); }catch(err){ toast(errMsg(err)); } return; }
     if(act==='cmp'&&t){ S.cmpOpen=S.cmpOpen===t.id?null:t.id; renderReview();
+      if(memberPages){if(S.cmpOpen)await memberPages.compare(t);return}
       if(S.cmpOpen&&!S.cmpData[t.id]){ try{ S.cmpData[t.id]=await API.reviewCompare(t.id); }catch(err){ S.cmpData[t.id]={error:errMsg(err)}; } renderReview(); } return; }
     if(act==='cancel'&&t){
       if(b.dataset.armed!=='1'){ b.dataset.armed='1'; b.textContent='确认取消'; setTimeout(()=>{ if(b.isConnected){ b.dataset.armed=''; b.textContent='取消'; } },3000); return; }
@@ -1148,10 +1163,13 @@ function disagreeCard(P){
   return h;
 }
 /* ---------------- sync issues ---------------- */
+let syncRead=0;
 async function loadSync(){
+  const epoch=authEpoch,seq=++syncRead;
+  const current=()=>epoch===authEpoch&&seq===syncRead&&S.canSync;
   const box=$('#syncBody'); if(!box) return;
   if(S.syncItems==null) box.innerHTML='<div class="empty">正在读取待同步的问题…</div>';
-  try{ S.syncItems=await API.syncPending(); }catch(e){ box.innerHTML=`<div class="empty">读取失败：${esc(errMsg(e))}</div>`; return; }
+  try{ const rows=await API.syncPending(); if(!current())return; S.syncItems=rows; }catch(e){ if(!current())return; box.innerHTML=`<div class="empty">读取失败：${esc(errMsg(e))}</div>`; return; }
   renderSync();
 }
 function syncGroups(){
@@ -1357,6 +1375,7 @@ async function submitAuth(e){
 async function afterLogin(session){
   const epoch=++authEpoch;
   resolving=true;legacyStale=false;legacyPending=null;
+  memberPages=null;
   S.uid=session.user.id; S.email=(session.user.email||'').toLowerCase();
   let member=null;
   try{ member=await API.claim(); }catch(e){ if(epoch===authEpoch)toast(errMsg(e)); }
@@ -1382,7 +1401,8 @@ async function afterLogin(session){
       S.feedbacks=own.feedbacks;
       knownClasses=new Set(own.scoredClasses);
     }
-  }else if(!window.TQAShell?.canOpen?.(S))await prepareLegacy(epoch);
+  }else if(!S.isAdmin)memberPages=memberViews(epoch);
+  else if(!window.TQAShell?.canOpen?.(S))await prepareLegacy(epoch);
   if(epoch!==authEpoch)return;
   paintWho();route();
 }
@@ -1394,7 +1414,165 @@ async function prepareLegacy(epoch){
   fillTeachers($('#f-teacher'),(S.cfg.teachers||[])[0]||'');
   await loadData(epoch);
 }
+// Scorers and experts have one loader per login. Only the requested view may
+// paint. Writes invalidate older reads, including reads that finish after a save.
+function memberViews(epoch){
+  const uid=S.uid, valid=()=>epoch===authEpoch&&uid===S.uid&&!!S.member&&!S.isAdmin;
+  const inFlight=new Map(), meta=new Map(), comparisons=new Map();
+  let view=0, revision=0, reviews=0, configReady=false, keysReady=false;
+  let ownAt=0, periodsAt=0;
+  const fresh=time=>time&&Date.now()-time<60000;
+  const status=$('#memberLoad');
+  function once(key,work){
+    if(inFlight.has(key))return inFlight.get(key);
+    const p=work().finally(()=>{if(inFlight.get(key)===p)inFlight.delete(key)});
+    inFlight.set(key,p);return p;
+  }
+  function settings(){
+    if(configReady)return;
+    return once('config',async()=>{
+      const cfg=await API.config();
+      if(!valid())return;
+      S.cfg=Object.assign(JSON.parse(JSON.stringify(DEFAULT_CFG)),cfg||{});
+      configReady=true;
+    });
+  }
+  function periods(){
+    if(fresh(periodsAt))return;
+    return once('periods',async()=>{
+      const rows=await API.trialPeriods(uid);
+      if(!valid())return;
+      S.trialPeriods=rows.filter(x=>x.user_id===uid);periodsAt=Date.now();
+      paintWho();
+    });
+  }
+  function remember(r){
+    if(r.rubric!==RUBRIC)return;
+    meta.set(r.id,{id:r.id,rubric:r.rubric,user_id:uid,import_role:r.import_role,createdAt:r.createdAt});
+    knownClasses.add(r.classId);
+  }
+  function changed(row,removed=false){
+    ++revision;++reviews;inFlight.delete('keys');inFlight.delete('records');
+    if(removed){meta.delete(row.id);knownClasses.delete(row.classId);delete S.trialLabels[row.id]}
+    else remember(row);
+    S.cmpOpen=null;S.cmpData={};comparisons.clear();
+  }
+  function records(full){
+    if(full?fresh(ownAt):keysReady)return;
+    if(!full&&inFlight.has('records'))return inFlight.get('records');
+    return once(full?'records':'keys',async()=>{
+      const stamp=revision;
+      const rows=await API.memberRecords(uid,full?'history':'index');
+      if(!valid())return;
+      if(stamp!==revision)return records(full);
+      if(!full&&keysReady)return;
+      const own=rows.filter(r=>r.user_id===uid);
+      const labels={};
+      meta.clear();knownClasses.clear();
+      for(const r of own){
+        const label=Array.isArray(r.trial_score_labels_v21)?r.trial_score_labels_v21[0]:r.trial_score_labels_v21;
+        if(label!=null)labels[r.id]=label.is_trial;
+        remember({id:r.id,rubric:r.rubric,classId:r.class_id,import_role:r.import_role,createdAt:r.source==='首批导入'?null:r.created_at});
+      }
+      S.trialLabels=labels;keysReady=true;
+      if(full){
+        S.mine=own.map(fromDb);
+        indexIssues(own.flatMap(r=>r.issues_v21||[]));
+        S.feedbacks=own.flatMap(r=>r.score_feedback_v21||[]).sort((a,b)=>a.created_at.localeCompare(b.created_at));
+        ownAt=Date.now();
+      }
+    });
+  }
+  async function prepare(full=false){
+    await Promise.all([periods(),records(full)]);
+    if(valid())S.trialReady=true;
+  }
+  async function myRecords(){
+    await Promise.all([prepare(true),U.refreshTasks()]);
+  }
+  // One comparison belongs to one completed review. Never use an old response
+  // after a refresh, a different login, or a changed assignment.
+  async function compare(t){
+    if(!valid()||!S.isExpert||t.status!=='done'||!S.myTasks.includes(t))return;
+    const serial=reviews;
+    if(S.cmpData[t.id]&&!S.cmpData[t.id].error)return;
+    delete S.cmpData[t.id];
+    return once('compare:'+serial+':'+t.id,async()=>{
+      const current=()=>valid()&&serial===reviews&&S.myTasks.includes(t);
+      try{
+        const [peers,own]=await Promise.all([API.reviewCompare(t.id),API.memberRecords(uid,'class',t.class_id)]);
+        if(!current())return;
+        const ids=peers.map(p=>p.id).filter(Boolean);
+        const notes=ids.length?await API.feedbacks(ids):[];
+        if(!current())return;
+        const r=own.find(x=>x.user_id===uid&&x.class_id===t.class_id&&x.rubric===RUBRIC);
+        const me=r?{...fromDb(r),issue_list:(r.issues_v21||[]).slice().sort((a,b)=>a.pos-b.pos)}:null;
+        comparisons.set(t.id,{me,notes});
+        S.cmpData[t.id]=peers;
+      }catch(e){if(current())S.cmpData[t.id]={error:errMsg(e)}}
+      if(current()&&S.cmpOpen===t.id&&location.hash==='#review')renderReview();
+    });
+  }
+  async function review(){
+    if(!valid()||!S.isExpert)return;
+    const serial=++reviews, open=S.cmpOpen, btn=$('#btnReviewRefresh'), box=$('#reviewBody');
+    const current=()=>valid()&&serial===reviews;
+    btn.disabled=true;box.inert=true;box.setAttribute('aria-busy','true');
+    box.textContent=U.t('正在读取复评任务…','Loading reviews…');
+    S.cmpData={};comparisons.clear();
+    try{
+      const tasks=await API.myReviewTasks();
+      if(!current())return;
+      S.myTasks=tasks||[];
+      const t=S.myTasks.find(x=>x.id===open&&x.status==='done');
+      S.cmpOpen=t?t.id:null;
+      if(t)await compare(t);
+      else renderReview();
+    }catch(e){
+      if(current()){S.myTasks=[];S.cmpOpen=null;box.textContent=U.t('复评任务读取失败，请点击刷新。','Could not load reviews. Select Refresh.')}
+    }finally{
+      if(current()){btn.disabled=false;box.inert=false;box.removeAttribute('aria-busy')}
+    }
+  }
+  async function enter(v){
+    const serial=++view, current=()=>valid()&&serial===view&&!S.needName&&!S.renaming;
+    status.hidden=true;
+    if(v==='review')return review();
+    ++reviews; // Ignore any pending comparison from the previous view.
+    if(v==='personal'||v==='personal-history')return study.render(v);
+    if(v==='tasks-mine')return U.renderTasks(false);
+    if(v==='score'&&scoreFrame)return;
+    const el=document.querySelector('[data-view="'+v+'"]');
+    el.hidden=true;
+    status.textContent=U.t('正在读取…','Loading…');status.hidden=false;
+    try{
+      if(v==='mine')await myRecords();
+      if(v==='score')await Promise.all([settings(),prepare()]);
+      if(v==='sync')await settings();
+      if(!current())return;
+      if(v==='score'){
+        const teacher=$('#f-teacher');
+        fillTeachers(teacher,S.editing||U.activeTaskId()||S.fromTask?teacher.value:(S.cfg.teachers||[])[0]||'');
+      }
+      status.hidden=true;el.hidden=false;
+      if(v==='score')showWorkspace();
+      if(v==='mine'){
+        renderMine();
+        if(S.openRow)$('#mineBody .detail')?.scrollIntoView?.({block:'center'});
+      }
+      if(v==='sync')await loadSync();
+    }catch(e){
+      if(!current())return;
+      status.textContent=U.t('暂时无法读取，请重试。','Could not load this view. ');
+      const retry=document.createElement('button');retry.className='btn sm';retry.textContent=U.t('重试','Retry');
+      retry.onclick=()=>{if(current())enter(v)};status.append(retry);status.hidden=false;
+    }
+  }
+  return {enter,review,compare,changed,prepare,myRecords,meta,comparisons};
+}
+
 async function loadData(epoch=authEpoch){
+  if(memberPages)return memberPages.myRecords();
   const uid=S.uid;
   if(!uid||!S.member)return;
   // Only opening an existing assignment needs scores and evidence.
@@ -1448,10 +1626,12 @@ function isTracking(r){
   return mark?mark==='test':!!S.trackingBatches?.has(U.taskFor(r)?.batch_id);
 }
 function clearState(){
+  memberPages=null;$('#memberLoad').hidden=true;$('#memberLoad').replaceChildren();
+  $('#reviewBody').inert=false;$('#btnReviewRefresh').disabled=false;
   knownClasses.clear();study.clear();discardFrame();window.TQAPictures.close();
   ++authEpoch;resolving=false;legacyStale=false;legacyPending=null;
   U.clearSession(); S.trackingBatches=null;S.trackingChanges=null;S.trackingReady=false;
-  for(const selector of ['#mineBody','#mineStats','#reviewBody','#setupBody','#lowReasonsBody','#highReasonsBody','#syncBody','#boardBody']){
+  for(const selector of ['#myTaskList','#mineBody','#mineStats','#reviewBody','#setupBody','#lowReasonsBody','#highReasonsBody','#syncBody','#boardBody']){
     const panel=$(selector);if(panel)panel.replaceChildren();
   } S.editMember=null; S.resetFor=null; Object.assign(S,{canSync:false,issuesBy:{},syncItems:null,syncState:{},openRow:null,openPair:null,uid:null,email:'',member:null,isAdmin:false,isOwner:false,isExpert:false,myName:'',mine:[],all:[],members:[],trialPeriods:[],trialLabels:{},trialReady:false,feedbacks:[],reasonOverrides:{},entryReasonOverrides:{},reasonLoadError:'',needName:false,renaming:false,editing:null,tasks:[],myTasks:[],fromTask:null,cmpOpen:null,cmpData:{}});
   document.querySelectorAll('.tabs a[data-v="tasks-mine"],.tabs a[data-v="tasks-admin"],.tabs a[data-v="highlights"]').forEach(a=>a.hidden=true);
@@ -1472,7 +1652,14 @@ async function boot(){
     const f=ev.target.closest('form[data-feedback]'); if(!f) return;
     ev.preventDefault(); const body=f.elements.body.value.trim(); if(!body) return;
     const b=f.querySelector('button'); b.disabled=true;
-    try{ await API.addFeedback(f.dataset.feedback,body); S.feedbacks=await API.feedbacks(); toast('反馈已发送'); route(); }
+    const epoch=authEpoch;
+    try{
+      await API.addFeedback(f.dataset.feedback,body);
+      if(epoch!==authEpoch)return;
+      toast('反馈已发送');
+      if(memberPages){if(location.hash==='#review')await memberPages.review();return}
+      S.feedbacks=await API.feedbacks(); route();
+    }
     catch(err){ toast(errMsg(err)); b.disabled=false; }
   });
   $('#btnReset').onclick=$('#btnCancelEdit').onclick=()=>{resetForm(false);showWorkspace()};
@@ -1493,7 +1680,7 @@ async function boot(){
     S.reviewSelected.clear(); renderBoard(); };
   $('#q-rev-all').onclick=()=>{ S.filter.rev=[]; S.reviewSelected.clear(); renderBoard(); };
   $('#btnSaveCfg').onclick=saveCfg;
-  $('#btnReviewRefresh').onclick=async()=>{ const b=$('#btnReviewRefresh'); b.disabled=true; await loadData(); b.disabled=false; renderReview(); toast('已刷新'); };
+  $('#btnReviewRefresh').onclick=async()=>{ if(memberPages)return memberPages.review(); const b=$('#btnReviewRefresh'); b.disabled=true; await loadData(); b.disabled=false; renderReview(); toast('已刷新'); };
   $('#btnRefresh').onclick=async()=>{ const b=$('#btnRefresh'); b.disabled=true; await loadData(); b.disabled=false; renderBoard(); toast('已刷新'); };
   $('#btnExportAll').onclick=async()=>{
     if(!S.isAdmin) return;
@@ -1533,7 +1720,7 @@ async function boot(){
   }catch(e){ toast(errMsg(e)); }
   resolving=false;route();
 }
-const U=window.TQA_TASK_UPGRADE.create({myAssignments,S,API,$,esc,toast,errMsg,LANG,validVideoRange,resetForm,fillTeachers,syncCompletionDate,checkDup,loadData,revName,loadIntoForm,refreshReplay,isTrial,RUBRIC});
+const U=window.TQA_TASK_UPGRADE.create({myAssignments,prepareTasks:()=>memberPages?.prepare(),scoreMeta:id=>memberPages?.meta.get(id),S,API,$,esc,toast,errMsg,LANG,validVideoRange,resetForm,fillTeachers,syncCompletionDate,checkDup,loadData,revName,loadIntoForm,refreshReplay,isTrial,RUBRIC});
 const study=window.TQAPersonal?.({S,API,panel,LANG,DIMS,esc,toast,today}) || {eligible:()=>false,clear(){}};
 window.TQALive={S,API,U,route,loadData,afterLogin,fromDb,isTrial,revName,LANG,DIMS,RUBRIC,renderMine};
 boot().catch(err=>{if(panel)panel.fail('功能加载失败，请刷新重试。');else throw err});
