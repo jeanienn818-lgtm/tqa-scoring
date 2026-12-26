@@ -1,0 +1,57 @@
+.psWrap{display:grid;gap:16px;min-width:0;scroll-margin-top:84px}
+.psWrap .card{margin:0;min-width:0}
+.psWrap .psIntro{gap:6px;border-left:4px solid var(--good)}
+.psWrap h1,.psWrap p{margin:0;overflow-wrap:anywhere}
+.psWrap .psIntro p{color:var(--muted)}
+.psWrap h1{font-size:20px;line-height:1.45}
+.psLine,.psFilters{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.psLine{justify-content:space-between}
+.psLine .row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.psFilters input{background:var(--surface);border:1px solid var(--line);padding:8px 12px;border-radius:7px;flex:1 1 210px;min-width:0}
+.psFilters select{width:auto;flex:0 1 auto;max-width:100%}
+.psNav,.psWrap small{font-size:12px;line-height:1.55;color:var(--muted);font-weight:400}
+.psNav{min-height:35px;padding-bottom:6px}
+.psWrap small{display:block;margin-top:3px}
+.psLesson{display:grid;align-items:center;gap:12px;grid-template-columns:1.55fr 1.2fr 1fr .75fr auto;border-top:1px solid var(--line);padding:13px 2px;overflow-wrap:anywhere}
+.psLesson:last-child{padding-bottom:0}
+.psLesson .btn{min-width:86px;justify-content:center}
+.psLesson strong,.psCompare strong,.psReplay{color:var(--good);font-weight:650}
+.psWrap a.btn,#myStudyLink a{color:var(--accent);text-decoration:none}
+.psDelta{display:inline-block;vertical-align:1px;background:var(--sunk);color:var(--muted);font-size:12px;padding:1px 6px;border-radius:5px;margin-left:4px}
+.psReplay{text-decoration:none}
+.psReplay:hover{text-decoration:underline}
+.psEmpty{color:var(--muted);text-align:center;padding:40px 8px}
+.psEmpty .btn{align-self:center}
+.psWrap .tbl{max-width:100%;max-height:68dvh;overflow:auto;isolation:isolate}
+.psCompare th,.psCompare td{padding:12px 14px;white-space:normal;overflow-wrap:anywhere;min-width:210px;max-width:360px;line-height:1.55;border-right:1px solid var(--line)}
+.psCompare th{font-weight:600}
+.psCompare th:first-child{position:sticky;left:0;min-width:110px;width:145px;z-index:1}
+.psCompare thead th{position:sticky;top:0;z-index:2}
+.psCompare thead th:first-child{z-index:3}
+.psCompare thead th:nth-child(2){background:var(--good-soft);color:var(--good)}
+.psCompare td b{color:var(--accent);font-size:15px}
+.psWrap .psText{white-space:pre-wrap;line-height:1.6}
+.psText+small{border-top:1px dashed var(--line);padding-top:6px;margin-top:8px}
+.psNote{padding:12px;border:1px solid var(--line);border-radius:8px;display:grid;gap:5px;justify-items:start;overflow-wrap:anywhere}
+.psNote .psLine{width:100%}
+.psNote .psLine span{color:var(--muted);font-size:12px}
+.psPhotos img{display:block;max-width:100%;height:auto;border-radius:6px;margin-top:8px}
+#myStudyLink{margin:8px 0 14px}
+#personalArea.psActive #personalList{display:none}
+body:has(#personalArea.psActive:not([hidden])){overflow:hidden;margin:0}
+#personalDesk{position:fixed;left:0;top:var(--psOffset,0px);width:100%;height:calc(100dvh - var(--psOffset,0px));z-index:5;border:0;background:var(--bg)}
+@media(max-width:760px){
+ .psWrap .card{padding:13px}
+ .psFilters{gap:6px}
+ .psFilters input{flex-basis:100%}
+ .psFilters select{flex:1 1 100px}
+ .psLesson{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr) auto;gap:8px;font-size:13px}
+ .psLesson>div:nth-child(3){grid-column:1}
+ .psLesson .btn{grid-column:3;grid-row:1/3}
+ .psCompare th,.psCompare td{padding:9px;min-width:170px}
+ .psCompare th:first-child{min-width:80px;width:90px}
+}
+@media(max-width:460px){
+ .psLesson{grid-template-columns:1.2fr 1fr}
+ .psLesson .btn{grid-row:auto;grid-column:1/-1}
+}

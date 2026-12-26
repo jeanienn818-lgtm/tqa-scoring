@@ -84,7 +84,9 @@ window.openDesk=async context=>{
    const old=await storage('get',draftKey);
    if(old?.data&&Date.now()-old.at<7*86400000){
      if(confirm(T('发现本机未提交草稿，是否继续？取消将打开原表单。','Continue your local draft? Cancel opens the original form.'))){
-       model=old.data;active=old.active;changed=true;host.change(model.scores);
+       model=old.data;
+       if(host.personal)model.course={...host.course,review:model.course.review};
+       active=old.active;changed=true;host.change(model.scores);
      }
    }else if(old)await storage('delete',draftKey);
  }catch{storageOK=false}
@@ -113,7 +115,7 @@ function header(){
  document.documentElement.lang=T('zh-CN','en');
  const c=model.course;
  $('#course').innerHTML=`<div class="flex courseInfo"><span class="bookicon">${icon('book')}</span><div><div class="flex"><h1>${esc(c.level)} · ${c.type==='trial'?T('体验课','Trial lesson'):T('正式课','Regular lesson')}</h1><span id="saveState" class="flex saved"></span></div><div class="courseId">Class ID ${esc(c.id||'—')}　·　Lesson ID ${esc(c.lesson||'—')}</div><div id="taskName">${esc(host.hint)}</div></div>${[[T('老师','Teacher'),c.teacher],[T('国家','Country'),c.country],[T('完课日期','Completed'),c.done==='yes'?c.date:T('未完课','Incomplete')],[T('版本号','Version'),c.version]].map(([k,v])=>`<div class="coursePart"><span>${k}</span><b>${esc(v||'—')}</b></div>`).join('')}</div>
- <div class="actions">${b('course',T('课程详情','Lesson details')+icon('down'),'quiet')}<span class="sep"></span>${b('reset',icon('undo')+(host.record?T('取消编辑','Cancel'):T('清空','Clear')),'btn')}${b('replay',icon('play')+T('查看回放','Replay'),'soft')}</div>`;status();
+ <div class="actions">${b('course',T('课程详情','Lesson details')+icon('down'),'quiet')}<span class="sep"></span>${host.personal?b('backPersonal',T('返回选课','Back to lessons'),'btn'):b('reset',icon('undo')+(host.record?T('取消编辑','Cancel'):T('清空','Clear')),'btn')}${b('replay',icon('play')+T('查看回放','Replay'),'soft')}</div>`;status();
 }
 function headDims(){
  $('#dims').innerHTML=`<div class="bar between"><div class="section-title">${icon('list')}<h2>${T('8 维评分','Scoring')}</h2><span class="rule">${T('6 分及以下需填写原因或引用记录','Scores of 6 or below need evidence')}</span></div><div class="actions">${b('rules',icon('book')+T('通用评分规则','Scoring rules'),'quiet')}</div></div>`+model.scores.map((_,i)=>`<article class="dim" id="d${i}"></article>`).join('');
@@ -142,7 +144,7 @@ function setFlag(i){
  el.textContent=rowError(i)?T('低分原因必填','Evidence required'):T('已填写低分原因','Evidence added');
  el.className=rowError(i)?'warn':'accent small';
 }
-const saveLabel=()=>host.record?T('保存修改','Save changes'):T('保存打分','Save score');
+const saveLabel=()=>host.personal?T('提交自主评分','Submit privately'):host.record?T('保存修改','Save changes'):T('保存打分','Save score');
 function footer(){
  const count=model.scores.filter(Boolean).length,missing=model.scores.filter((v,i)=>v&&rowError(i)).length;
  $('#foot').innerHTML=`<div class="flex footleft"><div class="flex total"><span class="muted">${T('加权总分','Total')}</span><strong>${total()}</strong><b>/ 100</b></div><span class="sep"></span><div class="track">${T('已评分','Scored')} ${count} / 8<div class="progress">${model.scores.map(v=>'<i class="'+(v?'done':'')+'"></i>').join('')}</div></div>${missing?b('gotoMissing',T(missing+' 项待补原因',missing+' need evidence'),'jump'):count<8?b('gotoMissing',T('还有 '+(8-count)+' 项未评分',(8-count)+' unscored'),'jump'):''}</div>
@@ -327,7 +329,7 @@ function courseDialog(){
  const select=(name,title,vals)=>`<label>${title}<select id="c_${name}">${Object.entries(vals).map(([k,v])=>`<option value="${esc(k)}" ${c[name]===k?'selected':''}>${esc(v)}</option>`).join('')}</select></label>`;
  modal(T('课程详情','Lesson details'),`<div class="stack"><div class="pair">${field('id','Class ID *')}${field('lesson','Lesson ID *')}${select('type',T('课程类型','Course'),{trial:T('体验课','Trial'),formal:T('正式课','Regular')})}${select('level',T('级别','Level'),host.levels)}${select('teacher',T('老师','Teacher'),host.teachers)}${field('country',T('国家','Country'))}${field('review',T('看课日期 *','Review date *'),'date')}${field('date',T('完课日期','Completion date'),'date')}${select('done',T('完课状态','Status'),{yes:T('完课','Completed'),no:T('未完课','Incomplete')})}${field('version',T('版本号','Version'))}${select('camera',T('摄像头','Camera'),{on:T('开','On'),off:T('关','Off')})}</div>${field('url',T('回放链接（选填）','Replay URL (optional)'),'url')}<div id="courseError" role="alert" class="danger"></div></div>`,T('应用','Apply'),()=>{
  const x={};for(const name of Object.keys(c))x[name]=$('#c_'+name).value.trim();
- if(!x.id||!x.lesson||!x.review||x.done==='yes'&&!x.date){$('#courseError').textContent=T('请补全课堂编号、Lesson ID、看课日期及已完课的完课日期。','Enter IDs, review date and, if completed, completion date.');return}
+ if(!x.id||!x.review||!host.personal&&(!x.lesson||x.done==='yes'&&!x.date)){$('#courseError').textContent=T('请补全课堂编号、Lesson ID、看课日期及已完课的完课日期。','Enter IDs, review date and, if completed, completion date.');return}
  if(x.url&&!safeUrl(x.url)){$('#courseError').textContent=T('请填写有效的网页链接。','Enter a valid URL.');return}
  const err=host.check(x.id);if(err){$('#courseError').textContent=err;return}
  model.course=x;closeDlg();header();persist()
@@ -340,6 +342,7 @@ function courseDialog(){
 function safeUrl(v){try{let u=new URL(v);return /^https?:$/.test(u.protocol)&&!u.username&&!u.password}catch{return false}}
 function replay(){
  if(safeUrl(model.course.url)){window.open(model.course.url,'_blank','noopener,noreferrer');return}
+ if(host.personal)return msg(T('原记录未提供有效回放链接。','The original record has no valid replay URL.'));
  msg(T('请先在课程详情填写回放链接。','Add a replay URL in Lesson details.'));
 }
 function report(){
@@ -377,7 +380,7 @@ async function save(){
  const draft=['issue','spark'].find(k=>dirty(model.drafts[k]));
  if(draft){setActive(draft);$('.editorMsg').textContent=T('请先保存或清空这条记录。','Save or clear this note first.');return}
  if(model.scores.some((_,i)=>rowError(i))){firstMissing();return}
- if(!model.course.id||!model.course.lesson||!model.course.review||model.course.done==='yes'&&!model.course.date){courseDialog();return}
+ if(!model.course.id||!model.course.review||!host.personal&&(!model.course.lesson||model.course.done==='yes'&&!model.course.date)){courseDialog();return}
  const evidence={_desk:1,_notes:[]},issues=[],highlights=[],pictures=[];
  for(const n of model.notes){
    const issue=n.kind==='issue', list=issue?issues:highlights;
@@ -482,6 +485,7 @@ document.addEventListener('click',async e=>{if(!model||doingSave||finished)retur
  case 'gotoMissing':firstMissing();break;
  case 'preview':report();break;
  case 'save':await save();break;
+ case 'backPersonal':if(host.personal&&!uploading){await writeDraft();host.leave()}break;
  case 'reset':resetDialog();break;
  }
 });

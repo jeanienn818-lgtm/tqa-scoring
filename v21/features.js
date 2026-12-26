@@ -77,6 +77,10 @@ P.detail=id=>{
  (r.revisions?.length?'<h3>当期改分记录</h3>'+[...r.revisions].reverse().map(a=>'<div class="note">'+e(a.day+' · '+P.who(a.by))+'<br><b>'+e(a.before.total)+' → '+e(a.after.total)+' 分</b><p>'+e(P.dims.map((d,i)=>a.before.s[i]!==a.after.s[i]?d+' '+a.before.s[i]+' → '+a.after.s[i]:'').filter(Boolean).join('，')||'调整了观察记录')+'</p></div>').join(''):'')+
  (r.history.length?'<h3>看课类型修改记录</h3>'+[...r.history].reverse().map(a=>'<div class="note">'+e(a.at+'　'+a.by)+'<br><b>'+e(P.kinds[a.from]+' → '+P.kinds[a.to])+'</b><br>'+e(a.reason)+'</div>').join(''):'')+
  (r.issue&&r.kind!=='practice'?'<button class="link" id="viewIssue">查看对应问题记录 →</button>':''),'V2.1 · 按原八维权重计算，满分 100 分');
+ if(s.members.some(m=>m.user_id===r.user_id&&(m.compare_role==='regular'||m.role==='admin'))||r.user_id==='import:regular'){
+  $('playScore').insertAdjacentHTML('afterend',' <button type="button" id="openPersonal" class="tiny">自主看课</button>');
+  $('openPersonal').onclick=()=>{close();P.go('personal',{personalClass:c.class_id})};
+ }
  $('playScore').onclick=()=>{if(P.isAdmin()&&!P.isWorkbench()&&s.scores.includes(r))P.replay(c)};
  P.bindFeedback(drawerBody,r);
  if(P.lessonTypes.canConfirm(r)){

@@ -5,7 +5,7 @@ const icons=['M3 11L12 3L21 11V21H15V14H9V21H3Z','M3 5H21V18H3ZM9 21H15M12 18V21
 const icon=i=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[i]+'"/></svg>';
 const groups=[
  ['管理员首页','',{home:'管理总览'}],
- ['我的工作台','个人工作台只处理分配给本人的任务。',{mine:'我的任务',grade:'打分',mylog:'我的记录'}],
+ ['我的工作台','常规任务按原规则统计，自主看课仅个人留存。',{mine:'我的任务',grade:'打分',personal:'自主看课',mylog:'我的记录'}],
  ['分配与覆盖','从已观察课堂出发，检查批次执行情况，再规划下一次看课。',{overview:'看课总览',trial:'体验课覆盖',formal:'正式课覆盖',lessons:'Lesson ID 覆盖',details:'看课明细'},{execution:'执行总览',batches:'批次记录',people:'打分人执行',tasks:'任务明细'},{calendar:'规划与日历',pool:'完课池',basket:'待分配清单',assign:'智能分配',drafts:'分配方案与发布'},{retest:'补看与复测'}],
  ['分数看板','按完课时间观察质量。常规看课计入对比，上线跟踪打分和试打分分别查看。',{scores:'分数总览',scoreLevels:'分级与课型',dimensions:'八个维度',versions:'版本对比',testing:'上线跟踪打分',scoreRows:'评分明细与标记',archive:'历史存档'}],
  ['亮点与问题','从课堂证据追踪亮点与问题。产研处理进度由 Lark 问题反馈池管理。',{quality:'质量概览',moments:'课中高光',high:'高分原因',low:'低分原因',issues:'问题记录',sync:'问题同步'}],
@@ -102,7 +102,7 @@ P.delaySave=()=>{if(!loaded)return;clearTimeout(timer);if(dirty())state('等待�
 window.addEventListener('beforeunload',ev=>{if(dirty()||panel?.dirty||panel?.writing){ev.preventDefault();ev.returnValue=''}});
 // Keep the navigation, login and workspace alive while using the actual
 // production editors. Only "原版管理" and logout leave this workspace.
-const panelNames={'tasks-mine':'我的待处理任务',mine:'我的评分记录',setup:'设置',review:'复评管理',
+const panelNames={personal:'自主看课','personal-history':'我的自主看课记录','tasks-mine':'我的待处理任务',mine:'我的评分记录',setup:'设置',review:'复评管理',
  'tasks-admin':'任务管理与 Excel 导入',sync:'问题同步','high-reasons':'高分归因','low-reasons':'低分归因',
  board:'原评分看板',highlights:'课中高光',score:'打分'};
 let panel=null;
@@ -114,7 +114,7 @@ function unmountPanel(){
  if(panel)clearTimeout(panel.timer);
  panel=null;document.body.classList.remove('panel-open');
 }
-function mountPanel(el,name){
+function mountPanel(el,name,personalClass=''){
  guard();
  if(!Object.hasOwn(panelNames,name))throw Error('无法识别的工作区。');
  document.body.classList.add('panel-open');
@@ -122,7 +122,7 @@ function mountPanel(el,name){
  const frame=document.createElement('iframe'),message=el.firstElementChild;
  frame.id='workspacePanel';frame.title=panelNames[name];frame.style.visibility='hidden';
  frame.setAttribute('referrerpolicy','same-origin');
- const view=panel={frame,name,dirty:false,writing:0};
+ const view=panel={frame,name,personalClass,dirty:false,writing:0};
  view.fail=reason=>{
   if(view!==panel)return;
   clearTimeout(view.timer);frame.remove();
@@ -135,7 +135,7 @@ function mountPanel(el,name){
   frame.title=panelNames[route]||panelNames[name];
  };
  view.timer=setTimeout(()=>{if(view===panel&&!message.hidden) view.fail('加载超时，请检查网络后重试。')},45000);
- frame.src='./index.html?panel=20261226-1#'+name;
+ frame.src='./index.html?panel=20261226-personal1#'+name;
  el.appendChild(frame)
 }
 P.connectPanel=win=>{
@@ -156,6 +156,7 @@ P.connectPanel=win=>{
     const session=await API.session();
     assert();if(session?.user?.id!==uid)throw Error('请重新登录。');
     const result=await method(...args);
+    if(valid()&&key==='savePersonal'){view.dirty=false;return result}
     if(valid()){
      if(key==='saveConfig'||key==='saveScoreBundle'||key==='saveObservation')view.dirty=false;
      if(key==='saveConfig')S.cfg=JSON.parse(JSON.stringify(args[0]));
@@ -170,7 +171,7 @@ P.connectPanel=win=>{
   assert();const members=await API.members();assert();
   return members.find(m=>m.user_id===uid&&m.active&&m.is_admin)||null
  };
- return {uid,valid,API:client,ready:view.ready,fail:view.fail,
+ return {uid,valid,personalClass:view.personalClass,API:client,ready:view.ready,fail:view.fail,
    edit(value){if(valid())view.dirty=!!value},
    saved(){if(!valid())return;view.dirty=false;P.go('mine');toast('已保存，已返回我的待处理任务。')}
  };
@@ -201,9 +202,14 @@ P.pages.mine=P.pages.mylog=el=>{
  el.innerHTML=P.kpis([['待处理',pending.length+' 节课'],['我的评分',rows.length+' 份'],['已失效',expired.length+' 节课']])+'<div class="card"><div class="row between"><h3>'+(log?'我的评分':'我的待处理任务')+'</h3><button class="primary" id="openMine">'+(log?'查看或修改本期记录':'进入我的任务并打分')+' →</button></div>'+
  (log?table(['打分日','Class ID','级别','课型','总分','操作'],rows.map(r=>[e(r.scoreDay),e(r.course.class_id),e(r.course.level),e(r.course.lesson_type),e(r.total),'<button class="tiny" data-own="'+e(r.id)+'">查看</button>'])):table(['批次','Class ID','级别','课型','Lesson ID','状态'],pending.map(t=>[e(t.label),e(t.class_id),e(t.course.level),e(t.course.lesson_type),e(t.course.lesson),badge(t.status==='started'?'打分中':'待处理')]),'暂无分配给你的待处理任务'))+
  (expired.length?'<details><summary>已失效 · '+expired.length+' 节课</summary>'+table(['批次','Class ID','级别','课型'],expired.map(t=>[e(t.label),e(t.class_id),e(t.course.level),e(t.course.lesson_type)]))+'</details>':'')+'</div>';
+ if(log){
+  $('openMine').insertAdjacentHTML('beforebegin','<button id="openPersonalHistory">我的自主看课记录 →</button>');
+  $('openPersonalHistory').onclick=()=>P.go('mylog',{panel:'personal-history'})
+ }
  $('openMine').onclick=()=>log?P.go('mylog',{panel:'mine'}):P.go('grade');
  el.querySelectorAll('[data-own]').forEach(b=>b.onclick=()=>P.detail(b.dataset.own))
 };
+P.pages.personal=(el,o)=>mountPanel(el,'personal',o?.personalClass||'');
 P.pages.settings=el=>mountPanel(el,'setup');P.pages.grade=el=>mountPanel(el,'tasks-mine');
 const counts=()=>{for(const x of document.querySelectorAll('[data-bcount]'))x.textContent=s.basket.length?' · '+s.basket.length:''};
 P.updateNav=counts;

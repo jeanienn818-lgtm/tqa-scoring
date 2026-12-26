@@ -52,6 +52,8 @@ function makeApi(){
   const pageAll = async mk => { const out=[]; for(let f=0;;f+=1000){ const d=await un(mk().range(f,f+999)); out.push(...d); if(d.length<1000) break; } return out; };
   return {
     sb,
+    personal: (action,cls=null)=>un(sb.rpc('personal_study_v21',{p_action:action,p_class:cls,p_form:null})),
+    savePersonal: (cls,form)=>un(sb.rpc('personal_study_v21',{p_action:'submit',p_class:cls,p_form:form})),
     saveObservation: params=>un(sb.rpc('save_observation_v21',params)),
     pictures: id=>un(sb.from('observation_pictures_v21').select('note_id,pos,jpeg').eq('score_id',id).order('pos')),
     saveScoreBundle: params => un(sb.rpc('save_score_bundle_v21', params)),
@@ -128,7 +130,7 @@ function errMsg(e){ if(e&&e.friendly) return e.message; const m=(e&&(e.message||
   return m||'操作失败，请稍后再试'; }
 
 /* ---------------- routing ---------------- */
-const VIEWS=['score','mine','review','sync','low-reasons','high-reasons','board','setup','tasks-mine','tasks-admin','highlights'];
+const VIEWS=['score','mine','personal','personal-history','review','sync','low-reasons','high-reasons','board','setup','tasks-mine','tasks-admin','highlights'];
 let authEpoch=0, resolving=true, legacyStale=false, legacyPending=null;
 function route(){
   if(resolving)return;
@@ -136,6 +138,14 @@ function route(){
   let v=location.hash.slice(1); if(VIEWS.indexOf(v)<0) v='score';
   if((v==='board'||v==='setup'||v==='low-reasons'||v==='high-reasons'||v==='tasks-admin'||v==='highlights') && !S.isAdmin) v='score';
   if(v==='review' && !S.isAdmin && !S.isExpert) v='score';
+  const privateTab=$('[data-v="personal"]');
+  privateTab.hidden=!study.eligible();
+  $('#myStudyLink').hidden=privateTab.hidden;
+  if(!privateTab.hidden){
+    privateTab.textContent=U.t('自主看课','Personal study');
+    $('#myStudyLink a').textContent=U.t('我的自主看课记录 →','My personal scores →');
+  }
+  if((v==='personal'||v==='personal-history')&&!study.eligible())v='mine';
   if(v==='sync' && !S.isAdmin && !S.canSync) v='score';
   const signedOut=!S.uid, denied=!!S.uid&&!S.member;
   const gate=!signedOut&&!denied&&(S.needName||S.renaming);
@@ -165,9 +175,10 @@ function route(){
     return;
   }
   document.querySelectorAll('[data-view]').forEach(el=>el.hidden=!show||el.dataset.view!==v);
-  document.querySelectorAll('.tabs a').forEach(a=>{ if(a.dataset.v===v) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
+  document.querySelectorAll('.tabs a').forEach(a=>{ if(a.dataset.v===(v==='personal-history'?'mine':v)) a.setAttribute('aria-current','page'); else a.removeAttribute('aria-current'); });
   if(!show){window.TQAShell?.route(S);return;}
   if(v==='score')showWorkspace();
+  if(v==='personal'||v==='personal-history')study.render(v);
   if(v==='tasks-mine') U.renderTasks(false); if(v==='tasks-admin') U.renderTasks(true); if(v==='highlights') U.renderHighlightsBoard(); if(v==='mine'){
     const user=S.uid;
     renderMine();
@@ -346,7 +357,7 @@ function showWorkspace(){
     }
   };
   frame.id='scoreDesk';frame.title=U.t('看课打分与记录','Score and take notes');
-  frame.src='./workspace.html?v=20261226-1';
+  frame.src='./workspace.html?v=20261226-personal1';
   frame.onload=async()=>{
     if(!current())return;
     try{await frame.contentWindow.openDesk(context)}
@@ -1410,7 +1421,7 @@ function isTracking(r){
   return mark?mark==='test':!!S.trackingBatches?.has(U.taskFor(r)?.batch_id);
 }
 function clearState(){
-  discardFrame();window.TQAPictures.close();
+  study.clear();discardFrame();window.TQAPictures.close();
   ++authEpoch;resolving=false;legacyStale=false;legacyPending=null;
   U.clearSession(); S.trackingBatches=null;S.trackingChanges=null;S.trackingReady=false;
   for(const selector of ['#mineBody','#mineStats','#reviewBody','#setupBody','#lowReasonsBody','#highReasonsBody','#syncBody','#boardBody']){
@@ -1496,6 +1507,7 @@ async function boot(){
   resolving=false;route();
 }
 const U=window.TQA_TASK_UPGRADE.create({S,API,$,esc,toast,errMsg,LANG,validVideoRange,resetForm,fillTeachers,syncCompletionDate,checkDup,loadData,revName,loadIntoForm,refreshReplay,isTrial,RUBRIC});
+const study=window.TQAPersonal?.({S,API,panel,LANG,DIMS,esc,toast,today}) || {eligible:()=>false,clear(){}};
 window.TQALive={S,API,U,route,loadData,afterLogin,fromDb,isTrial,revName,LANG,DIMS,RUBRIC,renderMine};
 boot().catch(err=>{if(panel)panel.fail('功能加载失败，请刷新重试。');else throw err});
 })();
