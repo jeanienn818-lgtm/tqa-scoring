@@ -60,7 +60,7 @@ function route(s){
  if(mountedAs&&mountedAs!==s.uid)remove();
  if(!mountedAs){
   loading(true);mountedAs=s.uid;
-  frame.src='./management.html?v=20261226-personal1'
+  frame.src='./management.html?v=20261226-fast1'
  }
  frame.hidden=false;document.body.classList.add('console-open');
 }

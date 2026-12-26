@@ -1,6 +1,8 @@
 (function(){
 "use strict";
 const panel=window.TQAPanel;
+const myAssignments=panel?.workbench==='tasks-mine';
+let knownClasses=new Set();
 if(panel?.invalid)return;
 const LANG = window.TQA_I18N?.lang || 'zh';
 const DIMS = window.TQA_V21?.[LANG]?.dimensions;
@@ -136,6 +138,11 @@ function route(){
   if(resolving)return;
   const shell=window.TQAShell;
   let v=location.hash.slice(1); if(VIEWS.indexOf(v)<0) v='score';
+  if(panel?.workbench){
+    const allowed=['personal','personal-history'];
+    if(myAssignments)allowed.push('tasks-mine','mine','score');
+    if(!allowed.includes(v))v=panel.workbench;
+  }
   if((v==='board'||v==='setup'||v==='low-reasons'||v==='high-reasons'||v==='tasks-admin'||v==='highlights') && !S.isAdmin) v='score';
   if(v==='review' && !S.isAdmin && !S.isExpert) v='score';
   const privateTab=$('[data-v="personal"]');
@@ -335,7 +342,7 @@ function showWorkspace(){
   const locked=assignment?['id','lesson','country','type','level','version','date','url',...(record?['review']:[])]:[];
   const options=id=>Object.fromEntries([...$('#f-'+id).options].map(o=>[o.value,o.value||U.t('其他 / 未知','Other / Unknown')]));
   const current=()=>frame===scoreFrame&&actor===S.uid&&!!S.member;
-  const check=id=>S.mine.some(r=>r.classId===id&&r.rubric===RUBRIC&&r.id!==record?.id)?
+  const check=id=>((!record&&knownClasses.has(id))||S.mine.some(r=>r.classId===id&&r.rubric===RUBRIC&&r.id!==record?.id))?
     U.t('这节课已有评分，请到「我的记录」核对。','Already scored. Check My records.'):'';
   const context={
     course,lang:LANG,record,locked,assigned:!!task,levels:options('level'),teachers:options('teacher'),
@@ -1365,7 +1372,17 @@ async function afterLogin(session){
   document.querySelectorAll('.tabs a[data-v="board"],.tabs a[data-v="setup"]').forEach(a=>a.hidden=!S.isAdmin);
   document.querySelectorAll('.tabs a[data-v="low-reasons"],.tabs a[data-v="high-reasons"]').forEach(a=>a.hidden=!S.isAdmin);
   document.querySelector('.tabs a[data-v="review"]').hidden=!(S.isAdmin||S.isExpert);
-  if(!window.TQAShell?.canOpen?.(S))await prepareLegacy(epoch);
+  if(panel?.workbench){
+    // Each list route performs its one live read. No dashboard bootstrap.
+    if(myAssignments){
+      const own=panel.ownSettings();
+      if(Array.isArray(own.teachers))S.cfg.teachers=own.teachers;
+      fillTeachers($('#f-teacher'),(S.cfg.teachers||[])[0]||'');
+      S.trialPeriods=own.trialPeriods;S.trialLabels=own.trialLabels;S.trialReady=true;
+      S.feedbacks=own.feedbacks;
+      knownClasses=new Set(own.scoredClasses);
+    }
+  }else if(!window.TQAShell?.canOpen?.(S))await prepareLegacy(epoch);
   if(epoch!==authEpoch)return;
   paintWho();route();
 }
@@ -1380,6 +1397,16 @@ async function prepareLegacy(epoch){
 async function loadData(epoch=authEpoch){
   const uid=S.uid;
   if(!uid||!S.member)return;
+  // Only opening an existing assignment needs scores and evidence.
+  if(myAssignments){
+    const [rows,issues]=await Promise.all([API.scores(uid),API.issues(uid),U.refreshTasks()]);
+    if(epoch!==authEpoch||S.uid!==uid||!panel.valid())return;
+    S.mine=rows.filter(r=>r.user_id===uid).map(fromDb);
+    knownClasses=new Set(S.mine.filter(r=>r.rubric===RUBRIC).map(r=>r.classId));
+    const ids=new Set(S.mine.map(r=>r.id));
+    indexIssues(issues.filter(x=>ids.has(x.score_id)));
+    return;
+  }
   try{
     if(S.isAdmin){ const [rows,mem,iss]=await Promise.all([API.scores(null),API.members(),API.issues(null)]); if(epoch!==authEpoch||S.uid!==uid)return; S.all=rows.map(fromDb); S.members=mem; S.mine=S.all.filter(r=>r.user_id===S.uid); indexIssues(iss); }
     else { const [rows,iss]=await Promise.all([API.scores(S.uid),API.issues(S.uid)]); if(epoch!==authEpoch||S.uid!==uid)return; S.mine=rows.filter(r=>r.user_id===uid).map(fromDb); indexIssues(iss); }
@@ -1421,7 +1448,7 @@ function isTracking(r){
   return mark?mark==='test':!!S.trackingBatches?.has(U.taskFor(r)?.batch_id);
 }
 function clearState(){
-  study.clear();discardFrame();window.TQAPictures.close();
+  knownClasses.clear();study.clear();discardFrame();window.TQAPictures.close();
   ++authEpoch;resolving=false;legacyStale=false;legacyPending=null;
   U.clearSession(); S.trackingBatches=null;S.trackingChanges=null;S.trackingReady=false;
   for(const selector of ['#mineBody','#mineStats','#reviewBody','#setupBody','#lowReasonsBody','#highReasonsBody','#syncBody','#boardBody']){
@@ -1506,7 +1533,7 @@ async function boot(){
   }catch(e){ toast(errMsg(e)); }
   resolving=false;route();
 }
-const U=window.TQA_TASK_UPGRADE.create({S,API,$,esc,toast,errMsg,LANG,validVideoRange,resetForm,fillTeachers,syncCompletionDate,checkDup,loadData,revName,loadIntoForm,refreshReplay,isTrial,RUBRIC});
+const U=window.TQA_TASK_UPGRADE.create({myAssignments,S,API,$,esc,toast,errMsg,LANG,validVideoRange,resetForm,fillTeachers,syncCompletionDate,checkDup,loadData,revName,loadIntoForm,refreshReplay,isTrial,RUBRIC});
 const study=window.TQAPersonal?.({S,API,panel,LANG,DIMS,esc,toast,today}) || {eligible:()=>false,clear(){}};
 window.TQALive={S,API,U,route,loadData,afterLogin,fromDb,isTrial,revName,LANG,DIMS,RUBRIC,renderMine};
 boot().catch(err=>{if(panel)panel.fail('功能加载失败，请刷新重试。');else throw err});

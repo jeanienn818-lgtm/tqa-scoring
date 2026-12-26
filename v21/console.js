@@ -135,7 +135,7 @@ function mountPanel(el,name,personalClass=''){
   frame.title=panelNames[route]||panelNames[name];
  };
  view.timer=setTimeout(()=>{if(view===panel&&!message.hidden) view.fail('加载超时，请检查网络后重试。')},45000);
- frame.src='./index.html?panel=20261226-personal1#'+name;
+ frame.src='./index.html?panel=20261226-fast1#'+name;
  el.appendChild(frame)
 }
 P.connectPanel=win=>{
@@ -143,6 +143,9 @@ P.connectPanel=win=>{
  const valid=()=>!!view&&panel===view&&P.isAdmin()&&view.frame.isConnected&&view.frame.contentWindow===win;
  if(!valid())return null;
  const assert=()=>{if(!valid())throw Error('工作区已切换，请重新打开。')};
+ // These panels have dedicated, server-authorized list reads. Reuse only this
+ // session's settings and identity, never use cached task permissions to write.
+ const workbench=['tasks-mine','personal','personal-history'].includes(view.name)?view.name:'';
  const client={};
  const edits=/^(save|set|add|gen|delete|update|insert|start|manage|publish|cancel|syncApply|account)/;
  for(const [key,method] of Object.entries(API)){
@@ -155,7 +158,19 @@ P.connectPanel=win=>{
    try{
     const session=await API.session();
     assert();if(session?.user?.id!==uid)throw Error('请重新登录。');
+    if(workbench){
+     const member=await checked(sb.from('members').select('user_id,active,is_admin').eq('user_id',uid).maybeSingle());
+     assert();
+     if(member?.user_id!==uid||!member.active||!member.is_admin)throw Error('管理员权限已变化，请刷新页面。');
+    }
     const result=await method(...args);
+    if(valid()&&workbench==='tasks-mine'&&key==='startScoringTask'){
+     const task=s.tasks.find(t=>t.id===args[0]&&t.assigned_to===uid);
+     if(task&&result?.id===task.id&&result.assigned_to===uid&&result.status==='started'){
+      task.status='started';task.started_at=result.started_at;
+     }
+     return result
+    }
     if(valid()&&key==='savePersonal'){view.dirty=false;return result}
     if(valid()){
      if(key==='saveConfig'||key==='saveScoreBundle'||key==='saveObservation')view.dirty=false;
@@ -168,10 +183,32 @@ P.connectPanel=win=>{
   }
  }
  client.claim=async()=>{
-  assert();const members=await API.members();assert();
+  assert();
+  if(workbench){
+   const me=s.members.find(m=>m.user_id===uid&&m.active&&m.role==='admin');
+   return me&&S.member?.user_id===uid&&S.member.is_admin&&S.member.active?{...S.member,name:me.name}:null
+  }
+  const members=await API.members();assert();
   return members.find(m=>m.user_id===uid&&m.active&&m.is_admin)||null
  };
- return {uid,valid,personalClass:view.personalClass,API:client,ready:view.ready,fail:view.fail,
+ if(workbench==='tasks-mine')client.scoringTasks=async()=>{
+  assert();
+  const data=await checked(sb.rpc('my_workbench_tasks_v21'));
+  assert();
+  if(data?.owner!==uid||!Array.isArray(data.tasks)||data.tasks.some(t=>t.assigned_to!==uid))throw Error('任务账号已变化，请刷新页面。');
+  return data
+ };
+ function ownSettings(){
+  assert();
+  const own=s.scores.filter(r=>r.user_id===uid);
+  const ids=new Set(own.map(r=>r.id));
+  return structuredClone({
+   teachers:s.cfg?.teachers,trialPeriods:s.trialPeriods.filter(t=>t.user_id===uid),
+   trialLabels:Object.fromEntries(own.map(r=>[r.id,r.kind==='practice'])),
+   scoredClasses:own.map(r=>r.course.class_id),feedbacks:s.feedbacks.filter(f=>ids.has(f.score_id))
+  })
+ }
+ return {uid,valid,workbench,ownSettings,personalClass:view.personalClass,API:client,ready:view.ready,fail:view.fail,
    edit(value){if(valid())view.dirty=!!value},
    saved(){if(!valid())return;view.dirty=false;P.go('mine');toast('已保存，已返回我的待处理任务。')}
  };
