@@ -46,12 +46,13 @@ function reasons(r,s,overrides){
   }).filter(x=>x.text.trim())
  });
  const lowDims=s.map((_,i)=>i).filter(i=>kinds[i]==='low'&&reasonItems[i].length).sort((a,b)=>s[a]-s[b]);
+ const highDims=s.map((_,i)=>i).filter(i=>kinds[i]==='high'&&s[i]>=8&&reasonItems[i].length);
  const highDim=kinds.findIndex((k,i)=>k==='high'&&s[i]>=8&&reasonItems[i].length);
  const describe=i=>reasonItems[i].map(x=>x.text).join('\n');
- return {reasonItems,lowDims,lowDim:lowDims[0]??-1,highDim,high:highDim<0?'':describe(highDim),low:lowDims.map(describe).join('\n')}
+ return {reasonItems,highDims,lowDims,lowDim:lowDims[0]??-1,highDim,high:highDim<0?'':describe(highDim),low:lowDims.map(describe).join('\n')}
 }
 function issue(x){
- return {id:x.id,time:text(x.time),priority:text(x.priority),category:text(x.root),issue:text(x.description),status:x.status,
+ return {id:x.id,time:text(x.time),impact:text(x.impact_v21),priority:text(x.priority),category:text(x.root),issue:text(x.description),status:x.status,
   syncState:x.status==='synced'?'recorded':x.status==='ignored'?'skip':'ready',syncDay:bj(x.synced_at)}
 }
 async function checked(request){
@@ -114,7 +115,7 @@ window.loadTQAData=async function(sb,userId){
     (trialLabels[r.id]??(periods.get(r.user_id)||[]).some(p=>at>=Date.parse(p.started_at)&&(!p.ended_at||at<Date.parse(p.ended_at))));
   if(task&&practice)task.purpose='practice';
   const s=Array.from({length:8},(_,i)=>r.s?.[i]==null?null:Number(r.s[i]));
-  const issues=(issuesByScore.get(r.id)||[]).map(issue);
+  const issues=(issuesByScore.get(r.id)||[]).slice().sort((a,b)=>a.pos-b.pos).map(issue);
   if(text(r.issues).trim())issues.push({id:'legacy-'+r.id,issue:text(r.issues),priority:'',category:'',time:'',syncState:'skip',legacy:true});
   const {time='',category='',issue:summary='',priority='',syncState='ready'}=issues[0]||{};
   const highlights=list(r.highlights_v21).filter(x=>x&&text(x.text).trim()).map(x=>({start:text(x.start),end:text(x.end),text:text(x.text)}));
@@ -123,7 +124,7 @@ window.loadTQAData=async function(sb,userId){
   const record={id:r.id,user_id:r.user_id||'import:'+(r.import_role||'regular'),kind:practice?'practice':'regular',
    taskId:task?.id||null,rubric:r.rubric||'Unspecified',scoreDay:scoreDay||r.date||'',viewDay:r.date||'',scoreDayFallback:r.source==='首批导入'||!scoreDay,
    created_at:r.created_at,updated_at:r.updated_at,course:course(r,task?.course),s,total:r.total==null?null:Number(r.total),
-   ...reasons(r,s,overrides),issues,time,category,issue:summary,priority,syncState,highlights,highlight:highlights.map(x=>x.text).join('\n'),
+   ...reasons(r,s,overrides),noteMeta:list(r.reason_evidence?._notes),issues,time,category,issue:summary,priority,syncState,highlights,highlight:highlights.map(x=>x.text).join('\n'),
    suggestion:text(r.sugg),scorerNote:text(r.scorer_note_v21),note:'',history:[],feedbacks:feedbackByScore.get(r.id)||[]};
   (r.rubric==='V2.1'?scores:archive).push(record)
  }

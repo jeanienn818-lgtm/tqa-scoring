@@ -59,13 +59,13 @@ P.evidenceDetail=(r,admin=false)=>{
   if(r.s[r.highDim]>=8)line('高分原因',[P.dims[r.highDim]],r.high);
   line('低分原因',[P.dims[r.lowDim]],r.low)
  }
- P.issueRows(r).forEach((x,i)=>line('问题记录 '+(i+1),[range(x._item||x)||x.time,x.priority,x.category],x.issue));
+ P.issueRows(r).forEach((x,i)=>line('问题记录 '+(i+1),[range(x._item||x)||x.time,x.impact||x.priority,x.category],x.issue));
  if(r.highlights?.length)r.highlights.forEach((x,i)=>line('课中高光时刻 '+(i+1),[range(x)],x.text));
  else line('课中高光时刻',[],r.highlight);
  line('优化建议',[],r.suggestion||r.sugg);
  line('打分备注',[],r.scorerNote);
  if(admin&&r.note!==r.scorerNote)line('管理员备注',[],r.note);
- return rows.length?'<section class="wb-proofs"><h3>打分原因与课堂记录</h3>'+rows.join('')+'</section>':''
+ return rows.length?'<section class="wb-proofs"><h3>打分原因与课堂记录</h3>'+rows.join('')+window.TQAPictures.button(r.id,r.noteMeta)+'</section>':''
 };
 P.detail=id=>{
  if(!P.isAdmin())return;

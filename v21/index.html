@@ -201,7 +201,25 @@ body.tqa-boot>#tqa-admin-screen{visibility:hidden}
 @keyframes tqa-retry{to{visibility:visible}}
 html[lang="en"] #tqa-loading [lang="zh"],html:not([lang="en"]) #tqa-loading [lang="en"]{display:none}
 </style>
-</head><body class="tqa-boot">
+<style>
+[data-view="score"].withDesk>:not(#scoreDesk){display:none!important}
+#scoreDesk{border:0;display:block;position:fixed;inset:var(--navh) 0 0;z-index:5;width:100%;height:calc(100dvh - var(--desk-offset,var(--navh)));background:#f2f5f8}
+body:has(.withDesk:not([hidden])){overflow:hidden}
+body:has(.withDesk:not([hidden])) .top .in{max-width:1700px;padding-inline:clamp(14px,3.5vw,68px)}
+body:has(.withDesk:not([hidden])) .top .brand{font-family:var(--body);font-weight:700}
+body:has(.withDesk:not([hidden])) .tabs a[aria-current="page"]{background:#e3f5f1;color:#006d62}
+@media(max-width:780px){body>header.top .in{gap:6px;flex-wrap:wrap;padding:6px 10px}body>header.top .tabs{flex:1 0 100%;order:4}body>header.top .who{margin-left:auto;max-width:50%;overflow:auto;white-space:nowrap}body>header.top .brand{font-size:14px}}
+@media(max-width:520px){
+ body>header.top .brand{font-size:0!important}
+ body>header.top .brand::before{content:'TQA';font:700 16px var(--body);color:#07796e}
+ body>header.top .brand small{display:none}
+ body>header.top .who{max-width:none;white-space:normal;flex-wrap:wrap;gap:5px;font-size:12px}
+ body>header.top .who .nm{max-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ body>header.top .who button{white-space:nowrap;padding-inline:2px}
+}
+body:has(.withDesk:not([hidden])){margin:0}
+body:has(.withDesk:not([hidden])) .language button[aria-pressed="true"]{background:#007b70;color:white}
+</style></head><body class="tqa-boot">
 <div id="tqa-loading" data-no-translate>
   <div>
     <div class="boot-brand"><svg viewBox="0 0 44 44" fill="none" aria-hidden="true"><path d="M4 7L21 2L39 7V21Q38 34 21 42Q4 34 4 21Z" fill="#63d6b4"/><path d="M12 13H30M21 13V27M14 23L21 30L35 14" stroke="#133942" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg><div><strong>TQA <small>2.1</small></strong><div class="boot-sub"><span lang="zh">教学质量管理</span><span lang="en">Teaching Quality</span></div></div></div>
@@ -405,6 +423,7 @@ html[lang="en"] #tqa-loading [lang="zh"],html:not([lang="en"]) #tqa-loading [lan
 <script src="i18n.js?v=20261204-task-draft"></script>
 <script src="rubric-v21.js"></script>
 <script src="task-upgrade.js?v=20261220-2"></script>
-<script src="portal.js?v=20261222-1"></script>
-<script src="app.js?v=20261220-4"></script>
+<script src="portal.js?v=20261226-1"></script>
+<script src="pictures.js?v=20261226-1"></script>
+<script src="app.js?v=20261226-1"></script>
 </body></html>

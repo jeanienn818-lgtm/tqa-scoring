@@ -342,7 +342,7 @@ P.reasonRows=(r,kind)=>{
  // Respect the dimensions attached to each submitted score, including historical records.
  const lows=Array.isArray(r.lowDims)?dedup(r.lowDims):order.slice(0,2);
  const h=Number.isInteger(r.highDim)?r.highDim:order.filter(i=>!lows.includes(i)).sort((i,j)=>r.s[j]-r.s[i]||i-j)[0];
- return (high?[h]:lows).flatMap(i=>Array.isArray(data[i])?data[i].flatMap((x,j)=>{
+ return (high?(r.highDims||[h]):lows).flatMap(i=>Array.isArray(data[i])?data[i].flatMap((x,j)=>{
    if(!term(x?.text))return [];
    const row={...timed(r,x,kind,i,j),[kind]:term(x.text),[key]:i};
    return valid(row)?[row]:[];
@@ -357,7 +357,7 @@ const syncState=r=>Object.hasOwn(statusNames,r.syncState)?r.syncState:'ready';
 // The score owns its issues. _ikey identifies the selected issue, while id still opens the score.
 P.issueRows=r=>{
  const list=Array.isArray(r.issues)&&r.issues.length?r.issues:[r];
- return list.map((it,i)=>({...r,issue:term(it.issue),category:term(it.category),time:term(it.time),priority:term(it.priority),syncState:syncState(i===0&&!it.syncState?r:it),syncDay:it.syncDay,
+ return list.map((it,i)=>({...r,issue:term(it.issue),category:term(it.category),time:term(it.time),impact:term(it.impact),priority:term(it.priority),syncState:syncState(i===0&&!it.syncState?r:it),syncDay:it.syncDay,
   _ikey:JSON.stringify([r.id,it.id??i]),_owner:r,_item:it})).filter(isProblem);
 };
 // Keep the 12-column V2.1 clipboard layout. Leave assignees and workflow columns empty.
@@ -459,7 +459,7 @@ function makePage(page,el,input){
   highs=base.flatMap(r=>P.reasonRows(r,'high')).filter(inScope),lows=base.flatMap(r=>P.reasonRows(r,'low')).filter(inScope);
  const tabBase={quality:base,issues:problems,sync:problems,high:highs,low:lows,moments}[page];
  const asDim=r=>P.dims[r[dimKey]]||'未标注';
- const fit=r=>(!isReasons||!f.dim||String(r[dimKey])===f.dim)&&(!isIssues||(!f.priority||r.priority===f.priority)&&(!f.category||category(r)===f.category)&&(!f.sync||syncState(r)===f.sync));
+ const fit=r=>(!isReasons||!f.dim||String(r[dimKey])===f.dim)&&(!isIssues||(!f.priority||(r.impact||r.priority)===f.priority)&&(!f.category||category(r)===f.category)&&(!f.sync||syncState(r)===f.sync));
  const needle=term(f.query).toLowerCase();
  const rows=tabBase.filter(r=>fit(r)&&(!needle||[r.course.class_id,r.course.lesson,r.course.lesson_type,r.course.teacher,r.course.country,P.who(r.user_id),isIssues?r.issue:page==='moments'?r.highlight:r[page],isIssues?category(r):isReasons?[r.root,asDim(r)].join(' '):'',r.time].join(' ').toLowerCase().includes(needle)));
  const per=page==='moments'?8:15;
@@ -479,7 +479,7 @@ function makePage(page,el,input){
  ${isReasons?select('dim','评分维度',P.dims.map((d,i)=>[String(i),d]),'全部维度'):''}
  </div>
  ${charts?'':`<div class="q-filters">
- ${isIssues?select('category','问题分类',dedup(problems.map(category)).sort(),'全部分类')+select('priority','优先级',dedup(problems.map(r=>r.priority).filter(Boolean)).sort(),'全部优先级')+select('sync','反馈状态',Object.entries(statusNames),'全部状态'):''}
+ ${isIssues?select('category','问题分类',dedup(problems.map(category)).sort(),'全部分类')+select('priority','课堂影响 / 原优先级',dedup(problems.map(r=>r.impact||r.priority).filter(Boolean)).sort(),'全部影响与优先级')+select('sync','反馈状态',Object.entries(statusNames),'全部状态'):''}
  <label class="field q-wide">查找记录<input id="quSearch" placeholder="Lesson ID、Class ID、关键词" value="${e(f.query)}" type="search"></label>
  ${button('查找',applyQuery,'btn')}</div>`}
  </div>`;
@@ -532,7 +532,7 @@ function makePage(page,el,input){
  return P.kpis([['已观察课堂',inScope+' 节课',base.length+' 份打分记录'],['涉及问题的课堂',affected+' 节课',inScope?'占已观察课堂 '+P.pct(affected,inScope):'暂无课堂'],['有高光的课堂',count(moments)+' 节课',moments.length+' 条高光记录'],['待整理反馈',problems.filter(r=>syncState(r)==='ready').length+' 条','含 '+problems.filter(r=>r.priority==='P0'&&syncState(r)==='ready').length+' 条 P0']])+
  `<div class="card">${heading('查看原始记录','课堂按 Class ID 去重，亮点和问题按记录计数。',base.length?evidenceLinks(base):'')}
  <div class="row q-pad">${nav('课中高光','moments',moments)}${nav('高分原因','high',highs)}${nav('低分原因','low',lows)}${nav('问题记录','issues',problems)}${nav('待整理','sync',problems.filter(r=>syncState(r)==='ready'))}</div></div>
- <div class="q-grid"><div class="card">${heading('高分原因分布','最高分维度达到 8 分及以上 · 按片段计数')}${rank(group(highs,r=>P.dims[r.highDim]),'high','var(--teal)')}</div>
+ <div class="q-grid"><div class="card">${heading('高分原因分布','新版 9–10 分，历史沿用原口径 · 按维度片段计数')}${rank(group(highs,r=>P.dims[r.highDim]),'high','var(--teal)')}</div>
  <div class="card">${heading('低分原因分布','按打分者记录的相对低分维度统计 · 按片段计数')}${rank(group(lows,r=>P.dims[r.lowDim]),'low','var(--q-or)')}</div></div>
  <div class="card q-matrix">${heading('各级别的主要问题','格内为涉及课堂数（节课）。每列标红该级别涉及课堂最多的问题，底部标红问题课堂率最高的级别。',button('全部问题记录 →',scope('issues',problems)))}
  ${clusters?'<div class="row q-pad"><strong>按专项查看</strong>'+clusters+'</div>':''}<div class="q-pad">${matrix}</div>
@@ -548,14 +548,14 @@ function makePage(page,el,input){
  }
  if(isReasons){
   const common=group(rows,asDim);
-  return `<div class="q-grid"><div class="card">${heading(pages[page]+' · 维度',hasHigh?'仅统计最高分维度达到 8 分的原因，按片段计数。':'按打分者记录的低分维度统计，每条原因分别计数。')}${rank(common,page,hasHigh?'var(--teal)':'var(--q-or)')}</div>
+  return `<div class="q-grid"><div class="card">${heading(pages[page]+' · 维度',hasHigh?'新版按 9–10 分维度统计，历史沿用原口径。':'按打分者记录的低分维度统计，每条原因分别计数。')}${rank(common,page,hasHigh?'var(--teal)':'var(--q-or)')}</div>
   <div class="card">${heading('级别分布',rows.length+' 条原因 · '+count(rows)+' 节课')}${rank(group(rows,r=>r.course.level).sort((a,b)=>a[0].localeCompare(b[0])),page,'var(--blue)')}</div></div>`;
  }
  return '';
  }
  function download(){
- const h=['看课类型','课程','级别','课型','Lesson ID','Class ID','版本','完课日期','国家或地区','打分人','打分日期',...(isIssues?['时间点']:['开始时间','结束时间']),...(isIssues?['问题分类','优先级','反馈状态','模块','反馈渠道','本地化类型']:isReasons?['维度','维度得分','归因']:[]),pages[page]];
- const out=rows.map(r=>{const c=r.course;return [P.kinds[r.kind],c.type,c.level,c.lesson_type,c.lesson,c.class_id,c.course_version,c.completion_date,c.country,P.who(r.user_id),r.scoreDay,...(isIssues?[r.time]:[r.start,r.end]),...(isIssues?[category(r),r.priority,statusNames[syncState(r)],...exportFields()]:isReasons?[asDim(r),r.s[r[dimKey]],r.root]:[]),isIssues?r.issue:isReasons?r[page]:r.highlight].map(sheetSafe)});
+ const h=['看课类型','课程','级别','课型','Lesson ID','Class ID','版本','完课日期','国家或地区','打分人','打分日期',...(isIssues?['时间点']:['开始时间','结束时间']),...(isIssues?['问题分类','课堂影响程度','原优先级','反馈状态','模块','反馈渠道','本地化类型']:isReasons?['维度','维度得分','归因']:[]),pages[page]];
+ const out=rows.map(r=>{const c=r.course;return [P.kinds[r.kind],c.type,c.level,c.lesson_type,c.lesson,c.class_id,c.course_version,c.completion_date,c.country,P.who(r.user_id),r.scoreDay,...(isIssues?[r.time]:[r.start,r.end]),...(isIssues?[category(r),r.impact||'',r.priority,statusNames[syncState(r)],...exportFields()]:isReasons?[asDim(r),r.s[r[dimKey]],r.root]:[]),isIssues?r.issue:isReasons?r[page]:r.highlight].map(sheetSafe)});
  P.csv('TQA_'+pages[page]+'_'+P.kinds[f.kind]+'_'+P.today+'.csv',[h,...out]);
  }
  function issueAction(r){
@@ -585,9 +585,9 @@ function makePage(page,el,input){
  if(sync){
   actionsBox='<div class="note q-pad">以下为筛选后的问题。前往问题同步页可核对全部待同步记录，整理反馈、复制内容并确认同步或忽略。筛选条件不会带入同步页。</div><div class="row">'+button('前往问题同步',()=>P.legacy('sync'),'primary')+'</div>';
  }
- const cols=['级别 · Lesson ID','Class ID','分类与优先级','问题描述','反馈状态',...(sync?[]:['复测跟进'])];
+ const cols=['级别 · Lesson ID','Class ID','分类与课堂影响 / 原优先级','问题描述','反馈状态',...(sync?[]:['复测跟进'])];
  table=P.table(cols,slice.map(r=>[course(r),`${scoreLink(r)}<div class="q-sub">${e(P.who(r.user_id))}</div>`,
- `${badge(r.priority||'—',r.priority==='P0'?'bad':r.priority==='P1'?'warn':'')}<div class="q-fields">${e(category(r))}</div>`,
+ `${badge(r.impact||r.priority||'—',r.impact==='严重影响'||r.priority==='P0'?'bad':r.impact==='明显影响'||r.priority==='P1'?'warn':'')}<div class="q-fields">${e(category(r))}</div>`,
  `<div class="q-wrap">${badge(r.time||'未标时间')} ${e(brief(r.issue,150))}</div>`,
  badge(statusNames[syncState(r)],syncState(r)==='ready'?'warn':syncState(r)==='recorded'?'good':''),
  ...(sync?[]:[`<div class="q-linkset">${issueAction(r)}</div>`])]),'没有符合条件的问题记录');
@@ -606,4 +606,3 @@ function makePage(page,el,input){
 }
 for(const page of Object.keys(pages))P.pages[page]=(el,opts={})=>makePage(page,el,opts);
 })();
-

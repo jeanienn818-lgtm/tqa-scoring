@@ -28,6 +28,11 @@ const {API,S}=parent.TQALive,uid=S.uid,sb=API.sb,host=parent.TQAShell,D=window.T
 P.isAdmin=()=>!!uid&&host.active(uid)&&(!s.me||uid===s.me);
 P.isWorkbench=()=>false;
 function guard(){if(!P.isAdmin())throw Error('管理员登录状态已变化，请刷新页面。')}
+window.TQAPictures.bind(async id=>{
+ guard();const r=s.scores.find(x=>x.id===id);if(!r)throw Error();
+ const photos=await API.pictures(id);guard();
+ return window.TQAPictures.describe(photos,r.noteMeta,r.issues,r.highlights)
+});
 P.visibleStatus=t=>t.status;
 P.beijing=v=>{if(!v)return '';let str=String(v).replace(' ','T');if(/[zZ]$|[+-]\d\d:?\d\d$/.test(str)&&Number.isFinite(Date.parse(str)))str=new Date(Date.parse(str)+28800000).toISOString();return str.slice(0,16).replace('T',' ')};
 P.replay=c=>{guard();try{const u=new URL(c.url);if(!/^https?:$/.test(u.protocol)||u.username||u.password)throw Error();window.open(u.href,'_blank','noopener,noreferrer')}catch{toast('该课堂没有可用的回放链接。')}};
@@ -130,7 +135,7 @@ function mountPanel(el,name){
   frame.title=panelNames[route]||panelNames[name];
  };
  view.timer=setTimeout(()=>{if(view===panel&&!message.hidden) view.fail('加载超时，请检查网络后重试。')},45000);
- frame.src='./index.html?panel=20261220-4#'+name;
+ frame.src='./index.html?panel=20261226-1#'+name;
  el.appendChild(frame)
 }
 P.connectPanel=win=>{
@@ -152,7 +157,7 @@ P.connectPanel=win=>{
     assert();if(session?.user?.id!==uid)throw Error('请重新登录。');
     const result=await method(...args);
     if(valid()){
-     if(key==='saveConfig'||key==='saveScoreBundle')view.dirty=false;
+     if(key==='saveConfig'||key==='saveScoreBundle'||key==='saveObservation')view.dirty=false;
      if(key==='saveConfig')S.cfg=JSON.parse(JSON.stringify(args[0]));
      // A committed mutation must not be retried just because a refresh failed.
      try{await P.refreshData()}catch{if(valid()){state('数据待刷新',true);toast('操作已提交，请刷新查看最新记录。')}}
