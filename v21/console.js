@@ -54,16 +54,50 @@ async function list(name,...order){
   out.push(...rows);if(rows.length<500)return out;
  }
 }
-let loaded=false,seq=0,rev=0,base='',saving=Promise.resolve(),timer,conflict=false;
+let loaded=false,rev=0,base='',saving=Promise.resolve(),timer,conflict=false;
 const snapshot=()=>JSON.stringify(D.pack(s));
 const dirty=()=>loaded&&base!==snapshot();
-P.refreshData=async()=>{
- guard();const n=++seq,initial=!loaded;
- const [data,changes,tracking,plans,confirmations]=await Promise.all([
-  window.loadTQAData(sb,uid),list('tqa_rating_changes_v21','rev'),list('tqa_tracking_batches_v21','batch_id'),
-  initial?list('tqa_planning_v21','id'):[],list(lessonTable,'class_id','level','lesson')
- ]);
- guard();if(n!==seq)throw Error('数据更新中，请稍后重试。');
+const sources=window.TQAAdminData;
+const extra={
+ changes:()=>list('tqa_rating_changes_v21','rev'),
+ tracking:()=>list('tqa_tracking_batches_v21','batch_id'),
+ confirmations:()=>list(lessonTable,'class_id','level','lesson')
+};
+let raw=null,reads=Promise.resolve();
+const readAt=new Map();
+const stale=key=>!readAt.has(key)||Date.now()-readAt.get(key)>=60000;
+// Serialize merges so simultaneous reads cannot discard another panel's update.
+// Never replace the local planner or its revision after the initial load.
+P.refreshData=(keys=null,provided={},current=()=>true)=>{
+ const run=async()=>{
+  guard();
+  if(!current())throw Error('管理页面已切换。');
+  const initial=!loaded,full=initial||keys===null;
+  const wanted=full?Object.keys(extra):[...new Set(keys)].filter(k=>!Object.hasOwn(provided,k));
+  const [core,other,plans]=await Promise.all([
+   full?sources.loadSource(sb,uid):sources.readParts(sb,wanted.filter(k=>!Object.hasOwn(extra,k))),
+   Promise.all(wanted.filter(k=>Object.hasOwn(extra,k)).map(async k=>[k,await extra[k]()])),
+   initial?list('tqa_planning_v21','id'):[]
+  ]);
+  if(!full){
+   if(!provided.roster&&!core.roster)await sources.verifyAdmin(sb,uid);
+   else if((await API.session())?.user?.id!==uid)throw Error('登录状态已变化，请刷新页面。');
+  }
+  guard();
+  if(!current())throw Error('管理页面已切换。');
+  const patch={...core,...Object.fromEntries(other),...provided};
+  const next=full?patch:{...raw,...patch};
+  const data=sources.project(next,uid);
+  applyData(data,next,plans,initial,full);
+  raw=next;
+  for(const k of Object.keys(patch))readAt.set(k,Date.now());
+  return true
+ };
+ const result=reads.then(run);
+ reads=result.catch(()=>{});
+ return result
+};
+function applyData(data,{changes,tracking,confirmations},plans,initial,full){
  P.lessonTypes.apply(data.scores,confirmations);
  const month=s.month||data.month,tracked=new Set(tracking.map(x=>x.batch_id)),byScore=new Map(data.scores.map(r=>[r.id,r]));
  for(const t of data.tasks){if(tracked.has(t.batch_id)){t.purpose='test';const r=byScore.get(t.score_id);if(r&&r.kind!=='practice')r.kind='test'}}
@@ -82,7 +116,7 @@ P.refreshData=async()=>{
   const row=plans[0],empty=D.empty();for(const k of Object.keys(empty))s[k]=row?.payload?.[k]??empty[k];
   rev=row?.rev||0;base=snapshot();loaded=true;state('已同步')
  }
- $('asof').textContent='读取于 '+P.beijing(data.serverNow);return true
+ if(full)$('asof').textContent='完整读取于 '+P.beijing(data.serverNow);
 };
 P.persist=()=>{
  clearTimeout(timer);
@@ -135,8 +169,34 @@ function mountPanel(el,name,personalClass=''){
   frame.title=panelNames[route]||panelNames[name];
  };
  view.timer=setTimeout(()=>{if(view===panel&&!message.hidden) view.fail('加载超时，请检查网络后重试。')},45000);
- frame.src='./index.html?panel=20261226-fast1#'+name;
+ frame.src='./index.html?panel=20261227-admin1#'+name;
  el.appendChild(frame)
+}
+// Only pass the rows needed by this specific editor. A roster fetched during
+// entry doubles as the live authorization check. The client receives a copy.
+const scoreDetails=['config','allScores','allIssues','allReviews','trialPeriods','labels','taskData','tracking','changes','feedbacks','roots','entries'];
+const editorFields={
+ setup:['config','trialPeriods','allScores'],
+ 'tasks-admin':[],
+ sync:['config'],
+ 'high-reasons':['allScores','trialPeriods','labels','roots','entries'],
+ 'low-reasons':['allScores','trialPeriods','labels','roots','entries'],
+ review:scoreDetails,board:scoreDetails
+};
+const liveFields={
+ setup:['config','trialPeriods'], sync:['config'],
+ review:['allReviews','config','feedbacks'],board:['allReviews','feedbacks'],
+ 'high-reasons':['roots','entries'],'low-reasons':['roots','entries']
+};
+const afterWrite={
+ saveConfig:['config'],setTrialScore:['labels'],setReasonRoot:['roots'],setEntryReasonRoot:['entries'],
+ updateMember:[],deleteMember:['roster','trialPeriods'],syncApply:['allIssues'],account:[],
+ // The form already requests the result list. Reuse that response below.
+ addReviewScore:[],addReview:[],cancelReview:[],genReview:[],manageScoringTask:[],
+ publishScoringBatch:[],setTrial:[],addMember:[],addFeedback:[]
+};
+function refreshWarning(){
+ state('数据待刷新',true);toast('操作已提交，请刷新查看最新记录。')
 }
 P.connectPanel=win=>{
  const view=panel;
@@ -146,6 +206,32 @@ P.connectPanel=win=>{
  // These panels have dedicated, server-authorized list reads. Reuse only this
  // session's settings and identity, never use cached task permissions to write.
  const workbench=['tasks-mine','personal','personal-history'].includes(view.name)?view.name:'';
+ const adminView=Object.hasOwn(editorFields,view.name)?view.name:'';
+ let authorizedRoster=null;
+ async function readAdmin(force=false){
+  assert();
+  const fields=editorFields[adminView];
+  const roster=authorizedRoster||await API.members();
+  authorizedRoster=null;
+  if(!roster.some(m=>m.user_id===uid&&m.active&&m.is_admin))throw Error('管理员权限已变化，请刷新页面。');
+  const previousDone=new Set(s.reviews.filter(t=>t.status==='done').map(t=>t.id));
+  const needed=fields.filter(k=>force||stale(k)||liveFields[adminView]?.includes(k));
+  await P.refreshData(needed,{roster},valid);
+  assert();
+  const rows={roster};
+  for(const key of fields)rows[key]=raw[key];
+  // A just-completed review may refer to a newer score than the shared list.
+  if(adminView==='review'&&!needed.includes('allScores')&&s.reviews.some(t=>t.status==='done'&&!t.expertScoreId&&!previousDone.has(t.id))){
+   const evidence=['allScores','allIssues','roots','entries','labels'];
+   await P.refreshData(evidence,{roster},valid);
+   assert();for(const key of evidence)rows[key]=raw[key];
+  }
+  if(adminView==='setup'){
+   // Only the number of existing scores is shown next to each member.
+   rows.allScores=rows.allScores.map(({user_id})=>({user_id}));
+  }
+  return structuredClone(rows)
+ }
  const client={};
  const edits=/^(save|set|add|gen|delete|update|insert|start|manage|publish|cancel|syncApply|account)/;
  for(const [key,method] of Object.entries(API)){
@@ -176,7 +262,11 @@ P.connectPanel=win=>{
      if(key==='saveConfig'||key==='saveScoreBundle'||key==='saveObservation')view.dirty=false;
      if(key==='saveConfig')S.cfg=JSON.parse(JSON.stringify(args[0]));
      // A committed mutation must not be retried just because a refresh failed.
-     try{await P.refreshData()}catch{if(valid()){state('数据待刷新',true);toast('操作已提交，请刷新查看最新记录。')}}
+     const keys=adminView?afterWrite[key]:undefined;
+     try{
+      if(!keys)await P.refreshData();
+      else if(keys.length)await P.refreshData(keys);
+     }catch{for(const k of keys||[])readAt.delete(k);if(valid())refreshWarning()}
     }
     return result;
    }finally{view.writing--}
@@ -189,8 +279,32 @@ P.connectPanel=win=>{
    return me&&S.member?.user_id===uid&&S.member.is_admin&&S.member.active?{...S.member,name:me.name}:null
   }
   const members=await API.members();assert();
+  if(adminView)authorizedRoster=members;
   return members.find(m=>m.user_id===uid&&m.active&&m.is_admin)||null
  };
+ if(adminView){
+  // Use the same server response for the editor and its parent, including the
+  // single list read that follows a whole batch of review assignments.
+  const share={reviewTasks:'allReviews',scoringTasks:'taskData',feedbacks:'feedbacks',
+   members:'roster',trialPeriods:'trialPeriods'};
+  for(const [method,part] of Object.entries(share)){
+   const read=client[method];
+   let last=0;
+   client[method]=async(...args)=>{
+    if(args.length)return read(...args);
+    const token=++last;
+    try{
+     const result=await read();assert();
+     if(token!==last)throw Error('数据更新中，请稍后重试。');
+     await P.refreshData([],{[part]:result},()=>valid()&&token===last);
+     assert();return structuredClone(result);
+    }catch(err){
+     if(valid()&&token===last){readAt.delete(part);state('数据待刷新',true)}
+     throw err
+    }
+   }
+  }
+ }
  if(workbench==='tasks-mine')client.scoringTasks=async()=>{
   assert();
   const data=await checked(sb.rpc('my_workbench_tasks_v21'));
@@ -208,7 +322,7 @@ P.connectPanel=win=>{
    scoredClasses:own.map(r=>r.course.class_id),feedbacks:s.feedbacks.filter(f=>ids.has(f.score_id))
   })
  }
- return {uid,valid,workbench,ownSettings,personalClass:view.personalClass,API:client,ready:view.ready,fail:view.fail,
+ return {uid,valid,workbench,ownSettings,adminView,readAdmin,personalClass:view.personalClass,API:client,ready:view.ready,fail:view.fail,
    edit(value){if(valid())view.dirty=!!value},
    saved(){if(!valid())return;view.dirty=false;P.go('mine');toast('已保存，已返回我的待处理任务。')}
  };
@@ -230,7 +344,7 @@ P.feedbackCard=r=>'<h3>评分反馈</h3>'+(r.feedbacks||[]).map(f=>'<div class="
  (s.members.some(m=>m.user_id===r.user_id&&m.compare_role==='regular')?'<label class="field">反馈给 '+e(P.who(r.user_id))+'<textarea id="feedbackMsg" maxlength="2000" rows="3"></textarea></label><button id="feedbackSend" class="tiny">发送反馈</button>':r.feedbacks?.length?'':'<p class="muted">暂无反馈</p>');
 P.bindFeedback=(el,r)=>{let b=$('feedbackSend');if(!b)return;b.onclick=async()=>{if(b.disabled)return;const body=$('feedbackMsg').value.trim();if(!body)return toast('请填写反馈');b.disabled=true;
  try{await P.rpc('add_score_feedback_v21',{p_score:r.id,p_body:body})}catch(err){b.disabled=false;return toast(err.message)}
- if(b.isConnected)close();try{await P.refreshData();P.refresh();toast('已发送反馈')}catch{toast('已发送，请刷新查看。')}
+ if(b.isConnected)close();try{await P.refreshData(['feedbacks']);P.refresh();toast('已发送反馈')}catch{toast('已发送，请刷新查看。')}
 }};
 
 P.pages.mine=P.pages.mylog=el=>{

@@ -143,7 +143,7 @@ function errMsg(e){ if(e&&e.friendly) return e.message; const m=(e&&(e.message||
 
 /* ---------------- routing ---------------- */
 const VIEWS=['score','mine','personal','personal-history','review','sync','low-reasons','high-reasons','board','setup','tasks-mine','tasks-admin','highlights'];
-let authEpoch=0, resolving=true, legacyStale=false, legacyPending=null, memberPages=null;
+let authEpoch=0, resolving=true, legacyStale=false, legacyPending=null, tasksOnly=false, memberPages=null;
 function route(){
   if(resolving)return;
   const shell=window.TQAShell;
@@ -176,6 +176,7 @@ function route(){
     shell.route(S);
     return;
   }
+  if(show&&tasksOnly&&v!=='tasks-admin'){tasksOnly=false;legacyStale=true}
   if(show&&legacyStale){
     if(!legacyPending){
       const epoch=authEpoch;
@@ -735,7 +736,7 @@ function renderReasonBoard(view){
   }
   box.innerHTML=h;
   box.querySelectorAll('[data-rf]').forEach(el=>el.onchange=()=>{ f[el.dataset.rf]=el.value; renderReasonBoard(view); });
-  box.querySelector('[data-ract="refresh"]').onclick=async()=>{ await loadData(); renderReasonBoard(view); toast('已刷新'); };
+  box.querySelector('[data-ract="refresh"]').onclick=ev=>refreshEditor(ev.currentTarget,()=>renderReasonBoard(view));
   box.querySelector('[data-ract="export"]').onclick=()=>{ if(S.reasonLoadError||!S.trialReady){toast('数据尚未完整加载');return;} reasonCsv(kind); };
   box.querySelectorAll('[data-root-score]').forEach(el=>el.onchange=async()=>{
     const score=el.dataset.rootScore,dim=Number(el.dataset.rootDim),j=Number(el.dataset.rootPosition),entryId=el.dataset.rootEntry,root=el.value, record=S.all.find(r=>r.id===score), item=reasonItemsOf(record,dim)[j], prior=activeReasonOverride(record,dim,j,item)?.root||item.root||'';
@@ -808,7 +809,7 @@ function renderBoard(){
   if(!API) return;
   if(!S.trialReady){ box.innerHTML='<div class="notice">试打分类暂未加载，当前统计不可用。请刷新数据。</div>'; return; }
   document.querySelectorAll('#q-axis button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.a===S.progAxis)));
-  if(API.trackingInfo&&(!S.trackingReady||!U.loaded())){ box.innerHTML='<div class="notice">暂未取得完整任务和跟踪标记，请刷新后查看。</div>';return; }
+  if(API.trackingInfo&&(!S.trackingReady||(!S.editorBatches&&!U.loaded()))){ box.innerHTML='<div class="notice">暂未取得完整任务和跟踪标记，请刷新后查看。</div>';return; }
   const source=allRecords().filter(r=>r.rubric===S.filter.rubric&&!isTracking(r));
   const trialView=S.filter.rubric===RUBRIC&&S.boardGroup==='trial';
   const all=source.filter(r=>!isTrial(r));
@@ -914,7 +915,9 @@ function renderBoard(){
     const classes=new Set(), errors=[]; let count=0; const btn=$('#btnManualSelected'); btn.disabled=true;
     for(const id of selected){ const r=source.find(x=>x.id===id); if(!r||classes.has(r.classId)){ errors.push('同一课程只能指定一条打分记录'); continue; }
       classes.add(r.classId); try{ await API.addReviewScore(id); count++; S.reviewSelected.delete(id); }catch(err){ errors.push(errMsg(err)); } }
-    await loadTasks(); toast(errors.length?`已指定 ${count} 条；${errors[0]}`:`已指定 ${count} 条复评`); renderBoard();
+    const loaded=await loadTasks();
+    const result=errors.length?`已指定 ${count} 条，${errors.length} 条未成功。${errors[0]}`:`已指定 ${count} 条复评`;
+    toast(loaded===false?result+'。列表更新失败，请刷新查看。':result); renderBoard();
   };
   box.querySelectorAll('tr[data-k]').forEach(tr=>tr.onclick=e=>{ if(e.target.closest('input,button,a,form')) return; S.openRow=(S.openRow===tr.dataset.k)?null:tr.dataset.k; renderBoard(); });
   box.querySelectorAll('tr[data-pair]').forEach(tr=>tr.onclick=()=>{ S.openPair=(S.openPair===tr.dataset.pair)?null:tr.dataset.pair; renderBoard(); });
@@ -977,7 +980,11 @@ async function loadTasks(){
     const [my,all]=await Promise.all([S.isExpert?API.myReviewTasks():null, S.isAdmin?API.reviewTasks():null]);
     if(S.uid!==currentUser)return;
     S.myTasks=my||[]; if(S.isAdmin) S.tasks=all||[];
-  }catch(e){ S.myTasks=[]; S.tasks=[]; toast('复评任务读取失败：'+errMsg(e)); }
+    return true;
+  }catch(e){
+    if(!panel?.adminView){S.myTasks=[];S.tasks=[]}
+    toast('复评任务读取失败：'+errMsg(e));return false;
+  }
 }
 async function startTask(t){
   await API.startReview(t.id);
@@ -1235,7 +1242,7 @@ function renderSync(){
     const groups=G.filter(live).map(g=>({key:g.key,lesson:g.lesson,root:g.root,description:g.recurring?g.gDesc:g.st.desc,ids:g.items.map(x=>x.id)}));
     const ign=G.filter(g=>!live(g)).flatMap(g=>g.items.map(x=>x.id));
     try{ const r=await API.syncApply(groups,ign); S.syncState={}; S.syncCopied=false; toast(`已标记 ${r.synced} 条已同步${r.ignored?`、${r.ignored} 条已忽略`:''}`);
-      if(S.isAdmin){ try{ const iss=await API.issues(null); indexIssues(iss); }catch(_){} }
+      if(S.isAdmin&&!panel?.adminView){ try{ const iss=await API.issues(null); indexIssues(iss); }catch(_){} }
       await loadSync(); }
     catch(e){ toast(errMsg(e)); b.disabled=false; } };
 }
@@ -1312,7 +1319,7 @@ async function addMember(e){
 }
 async function patchMember(email,patch){
   try{ const d=await API.updateMember(email,patch); if(!d||!d.length) throw {message:'permission'};
-    S.members=S.members.map(m=>m.email===email?Object.assign({},m,patch):m); toast('已更新'); }
+    S.members=panel?.adminView?await API.members():S.members.map(m=>m.email===email?Object.assign({},m,patch):m); toast('已更新'); }
   catch(e){ toast(errMsg(e)); }
   renderSetup();
 }
@@ -1374,7 +1381,7 @@ async function submitAuth(e){
 }
 async function afterLogin(session){
   const epoch=++authEpoch;
-  resolving=true;legacyStale=false;legacyPending=null;
+  resolving=true;legacyStale=false;legacyPending=null;tasksOnly=false;
   memberPages=null;
   S.uid=session.user.id; S.email=(session.user.email||'').toLowerCase();
   let member=null;
@@ -1401,12 +1408,78 @@ async function afterLogin(session){
       S.feedbacks=own.feedbacks;
       knownClasses=new Set(own.scoredClasses);
     }
-  }else if(!S.isAdmin)memberPages=memberViews(epoch);
+  }else if(panel?.adminView&&S.isAdmin)await loadEditor();
+  else if(!S.isAdmin)memberPages=memberViews(epoch);
   else if(!window.TQAShell?.canOpen?.(S))await prepareLegacy(epoch);
   if(epoch!==authEpoch)return;
   paintWho();route();
 }
+// This is a read-only copy of the current admin workspace, never a source of
+// permission to edit scores. Only task lists from the server authorize edits.
+async function loadEditor(force=false){
+  const epoch=authEpoch;
+  const [data,my]=await Promise.all([
+    panel.readAdmin(force),
+    panel.adminView==='review'&&S.isExpert?API.myReviewTasks():null
+  ]);
+  if(!panel.valid()||epoch!==authEpoch||!S.isAdmin)throw Error('管理页面已切换。');
+  S.members=data.roster;
+  if(data.config){
+    const cfg=data.config.find(c=>c.id===1)?.data;
+    if(!cfg)throw Error('设置未完整加载。');
+    S.cfg=Object.assign(JSON.parse(JSON.stringify(DEFAULT_CFG)),cfg);
+    fillTeachers($('#f-teacher'),(S.cfg.teachers||[])[0]||'');
+  }
+  if(data.allScores){
+    S.all=panel.adminView==='setup'?data.allScores:data.allScores.map(fromDb);
+    S.mine=S.all.filter(r=>r.user_id===S.uid);
+  }
+  if(data.allIssues)indexIssues(data.allIssues);
+  if(data.trialPeriods){
+    S.trialPeriods=data.trialPeriods;
+    S.trialLabels=Object.fromEntries((data.labels||[]).map(x=>[x.score_id,x.is_trial]));
+    S.trialReady=true;
+  }
+  if(data.roots){
+    S.reasonOverrides=Object.fromEntries(data.roots.map(x=>[x.score_id+':'+x.dim_index,x]));
+    S.entryReasonOverrides=Object.fromEntries(data.entries.map(x=>[x.score_id+':'+x.dim_index+':'+x.entry_id,x]));
+    S.reasonLoadError='';
+  }
+  if(data.taskData){
+    S.trackingBatches=new Set(data.tracking.map(t=>t.batch_id));
+    S.trackingChanges=new Map(data.changes.map(t=>[t.score_id,t.new_type]));
+    S.editorBatches=new Map(data.taskData.tasks.filter(t=>t.score_id).map(t=>[t.score_id,t.batch_id]));
+    S.trackingReady=true;
+  }
+  if(data.feedbacks)S.feedbacks=data.feedbacks;
+  if(data.allReviews){
+    S.tasks=data.allReviews;S.myTasks=my||[];
+    S.cmpData={};
+    const open=S.cmpOpen&&[...S.tasks,...S.myTasks].find(t=>t.id===S.cmpOpen&&t.status==='done');
+    if(!open)S.cmpOpen=null;
+    else try{S.cmpData[open.id]=await API.reviewCompare(open.id)}
+    catch(err){S.cmpData[open.id]={error:errMsg(err)}}
+  }
+}
+async function refreshEditor(button,render){
+  if(button.disabled)return;
+  button.disabled=true;
+  try{
+    if(panel?.adminView)await loadEditor(true);
+    else await loadData();
+    render();toast('已刷新');
+  }catch(err){toast(errMsg(err))}
+  finally{button.disabled=false}
+}
 async function prepareLegacy(epoch){
+  // The top-level Original management link lands on the task importer. Its
+  // existing renderTasks call obtains the live list. Defer other legacy tabs.
+  if(!panel&&S.isAdmin&&location.hash==='#tasks-admin'){
+    const members=await API.members();
+    if(epoch!==authEpoch)return;
+    if(!members.some(m=>m.user_id===S.uid&&m.active&&m.is_admin))throw Error('请重新登录。');
+    S.members=members;tasksOnly=true;return;
+  }
   let config;
   try{ config=await API.config(); }catch(err){if(panel)throw err}
   if(epoch!==authEpoch)return;
@@ -1623,13 +1696,13 @@ async function loadTracking(uid){
 function isTracking(r){
   if(!S.isAdmin||isTrial(r))return false;
   const mark=S.trackingChanges?.get(r.id);
-  return mark?mark==='test':!!S.trackingBatches?.has(U.taskFor(r)?.batch_id);
+  return mark?mark==='test':!!S.trackingBatches?.has(S.editorBatches?S.editorBatches.get(r.id):U.taskFor(r)?.batch_id);
 }
 function clearState(){
   memberPages=null;$('#memberLoad').hidden=true;$('#memberLoad').replaceChildren();
   $('#reviewBody').inert=false;$('#btnReviewRefresh').disabled=false;
   knownClasses.clear();study.clear();discardFrame();window.TQAPictures.close();
-  ++authEpoch;resolving=false;legacyStale=false;legacyPending=null;
+  ++authEpoch;resolving=false;legacyStale=false;legacyPending=null;tasksOnly=false;S.editorBatches=null;
   U.clearSession(); S.trackingBatches=null;S.trackingChanges=null;S.trackingReady=false;
   for(const selector of ['#myTaskList','#mineBody','#mineStats','#reviewBody','#setupBody','#lowReasonsBody','#highReasonsBody','#syncBody','#boardBody']){
     const panel=$(selector);if(panel)panel.replaceChildren();
@@ -1680,8 +1753,8 @@ async function boot(){
     S.reviewSelected.clear(); renderBoard(); };
   $('#q-rev-all').onclick=()=>{ S.filter.rev=[]; S.reviewSelected.clear(); renderBoard(); };
   $('#btnSaveCfg').onclick=saveCfg;
-  $('#btnReviewRefresh').onclick=async()=>{ if(memberPages)return memberPages.review(); const b=$('#btnReviewRefresh'); b.disabled=true; await loadData(); b.disabled=false; renderReview(); toast('已刷新'); };
-  $('#btnRefresh').onclick=async()=>{ const b=$('#btnRefresh'); b.disabled=true; await loadData(); b.disabled=false; renderBoard(); toast('已刷新'); };
+  $('#btnReviewRefresh').onclick=async()=>{ if(memberPages)return memberPages.review(); return refreshEditor($('#btnReviewRefresh'),renderReview); };
+  $('#btnRefresh').onclick=()=>refreshEditor($('#btnRefresh'),renderBoard);
   $('#btnExportAll').onclick=async()=>{
     if(!S.isAdmin) return;
     const b=$('#btnExportAll'); b.disabled=true;

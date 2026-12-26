@@ -274,7 +274,7 @@ function render(el,key,opts={}){
       if(!P.isAdmin()||P.owner()?.user_id!==owner)return;
       if(b.isConnected)P.close();
       try{
-       await P.refreshData();
+       await P.refreshData(['taskData']);
        if(P.isAdmin()){P.refresh();P.toast('任务调整已保存。')}
       }catch{P.toast('任务已调整，请刷新查看最新数据。')}
     }catch(error){

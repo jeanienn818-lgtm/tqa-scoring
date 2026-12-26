@@ -1786,7 +1786,7 @@ async function preflight(p,trigger){
     const saved=await P.persist();
     if(!P.isAdmin()||P.owner()?.user_id!==uid)return;
     if(send.isConnected!==false)P.close();
-    const refreshed=await P.refreshData();
+    const refreshed=await P.refreshData(['taskData','tracking']);
     if(!P.isAdmin()||P.owner()?.user_id!==uid)return;
     if(refreshed===false)throw Error('未刷新');
     P.go('tasks',{batch:p.batchId});

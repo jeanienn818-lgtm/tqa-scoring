@@ -80,7 +80,7 @@ function open(r,cancel){
    duplicate=true;
   }
   try{
-   await P.refreshData();
+   await P.refreshData(['confirmations']);
    const current=s.scores.find(x=>x.id===r.id);
    if(!current||key(current.course)!==key(c)||missing(current.course))throw Error('stale');
    // Never close a different drawer or interrupt work started while saving.

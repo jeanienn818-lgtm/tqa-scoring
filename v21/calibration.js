@@ -93,7 +93,7 @@ function feedback(r,x){
    if(result?.error)throw result.error;
   }catch(err){send.disabled=false;return P.toast(err.message||'反馈未保存，请检查登录状态。')}
   if(send.isConnected)P.close();
-  try{await P.refreshData();P.refresh();P.toast('已发送评分反馈。')}
+  try{await P.refreshData(['feedbacks']);P.refresh();P.toast('已发送评分反馈。')}
   catch{P.toast('反馈已发送，刷新后可查看最新记录。')}
  }
 }

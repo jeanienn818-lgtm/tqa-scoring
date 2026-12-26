@@ -61,10 +61,11 @@ async function checked(request){
  if(data==null)throw Error('无法读取完整的管理数据，请重新登录。');
  return data
 }
-async function rows(sb,name,...order){
+function rows(sb,name,...order){return selectRows(sb,name,'*',order)}
+async function selectRows(sb,name,fields,order){
  const out=[];let count;
  for(let i=0;i<1000000;){
-  let query=sb.from(name).select('*',i===0?{count:'exact'}:{});
+  let query=sb.from(name).select(fields,i===0?{count:'exact'}:{});
   for(const col of order.length?order:['id'])query=query.order(col);
   const result=await query.range(i,i+499);
   const data=await checked(result);
@@ -76,25 +77,87 @@ async function rows(sb,name,...order){
  }
  throw Error('记录数量超出读取范围。')
 }
-window.loadTQAData=async function(sb,userId){
- const requireAdmin=m=>{if(!userId||!m.some(x=>x.user_id===userId&&x.is_admin&&x.active))throw Error('仅已开通的管理员可以访问。')};
- const roster=await rows(sb,'members','created_at','email');
- requireAdmin(roster);
- const [taskData,allScores,allIssues,allReviews,config,trialPeriods,labels,roots,entries,feedbacks]=await Promise.all([
-  checked(sb.rpc('list_scoring_tasks_v21')),rows(sb,'scores_v21','created_at','id'),rows(sb,'issues_v21','score_id','pos','id'),
-  rows(sb,'review_tasks_v21','task_date','id'),rows(sb,'app_config_v21'),rows(sb,'trial_periods_v21','started_at','id'),
-  rows(sb,'trial_score_labels_v21','score_id'),rows(sb,'reason_root_overrides_v21','score_id','dim_index'),
-  rows(sb,'reason_entry_root_overrides_v21','score_id','dim_index','entry_id'),rows(sb,'score_feedback_v21','created_at','id')
- ]);
- const cfg=config.find(x=>x.id===1)?.data;
- const today=bj(taskData.server_now);
- if(!cfg||!today||!Array.isArray(taskData.tasks))throw Error('无法确定当前任务或设置，请重新加载。');
- // Re-check after all pages, including the session identity when the browser session changes.
- requireAdmin(await rows(sb,'members','created_at','email'));
+// Raw rows stay in the current admin workspace. Both kinds of view use the
+// same projection, ordering and pagination, even after a partial refresh.
+const readers={
+ roster:sb=>rows(sb,'members','created_at','email'),
+ taskData:sb=>checked(sb.rpc('list_scoring_tasks_v21')),
+ allScores:sb=>rows(sb,'scores_v21','created_at','id'),
+ allIssues:sb=>rows(sb,'issues_v21','score_id','pos','id'),
+ allReviews:sb=>rows(sb,'review_tasks_v21','task_date','id'),
+ config:sb=>rows(sb,'app_config_v21'),
+ trialPeriods:sb=>rows(sb,'trial_periods_v21','started_at','id'),
+ labels:sb=>rows(sb,'trial_score_labels_v21','score_id'),
+ roots:sb=>rows(sb,'reason_root_overrides_v21','score_id','dim_index'),
+ entries:sb=>rows(sb,'reason_entry_root_overrides_v21','score_id','dim_index','entry_id'),
+ feedbacks:sb=>rows(sb,'score_feedback_v21','created_at','id')
+};
+// Embed related records in each score page only when both are needed.
+// Default left joins keep scores without notes, feedback or trial labels.
+const links={allIssues:'issues_v21',labels:'trial_score_labels_v21',feedbacks:'score_feedback_v21',
+ roots:'reason_root_overrides_v21',entries:'reason_entry_root_overrides_v21'};
+async function scorePages(sb,parts){
+ const cols=['*',...parts.map(k=>links[k]+'(*)')].join(',');
+ const rows=await selectRows(sb,'scores_v21',cols,['created_at','id']);
+ const result={allScores:rows};
+ for(const key of parts){
+  const column=links[key],items=[];
+  let complete=true;
+  for(const row of rows){
+   const nested=row[column];
+   if(nested===undefined||(Array.isArray(nested)&&nested.length>=500))complete=false;
+   else if(Array.isArray(nested))items.push(...nested);
+   else if(nested)items.push(nested);
+   delete row[column];
+  }
+  // Fall back to the independently paginated reader for unusually long lists.
+  result[key]=complete?items:await readers[key](sb);
+ }
+ if(result.feedbacks)result.feedbacks.sort((a,b)=>a.created_at.localeCompare(b.created_at)||a.id.localeCompare(b.id));
+ return result
+}
+async function readParts(sb,keys){
+ const wanted=new Set(keys),joins=Object.keys(links).filter(k=>wanted.has(k));
+ let scores;
+ if(wanted.has('allScores')&&joins.length){
+  wanted.delete('allScores');
+  for(const key of joins)wanted.delete(key);
+  scores=scorePages(sb,joins).catch(async error=>{
+   // Older API schema caches may not expose a relationship immediately.
+   if(!['PGRST200','PGRST201'].includes(error?.code))throw error;
+   return Object.fromEntries(await Promise.all(['allScores',...joins].map(async k=>[k,await readers[k](sb)])))
+  })
+ }
+ const [base,other]=await Promise.all([scores,Promise.all([...wanted].map(async key=>[key,await readers[key](sb)]))]);
+ return {...base,...Object.fromEntries(other)}
+}
+function requireAdmin(roster,userId){
+ if(!userId||!roster.some(x=>x.user_id===userId&&x.is_admin&&x.active))throw Error('仅已开通的管理员可以访问。')
+}
+async function loadSource(sb,userId){
+ const roster=await readers.roster(sb);
+ requireAdmin(roster,userId);
+ const data=await readParts(sb,Object.keys(readers).filter(k=>k!=='roster'));
+ // Recheck after paging. Only the current account needs to be verified again.
+ await verifyAdmin(sb,userId);
+ return {roster,...data}
+}
+async function verifyAdmin(sb,userId){
+ const member=await checked(sb.from('members').select('user_id,active,is_admin').eq('user_id',userId).maybeSingle());
+ requireAdmin([member],userId);
  if(sb.auth?.getSession){
   const {data,error}=await sb.auth.getSession();
   if(error||data?.session?.user?.id!==userId)throw Error('登录状态已变化，请刷新后重试。')
  }
+}
+window.TQAAdminData={readParts,loadSource,verifyAdmin,project};
+window.loadTQAData=async (sb,userId)=>project(await loadSource(sb,userId),userId);
+function project(source,userId){
+ const {roster,taskData,allScores,allIssues,allReviews,config,trialPeriods,labels,roots,entries,feedbacks}=source;
+ requireAdmin(roster,userId);
+ const cfg=config.find(x=>x.id===1)?.data;
+ const today=bj(taskData.server_now);
+ if(!cfg||!today||!Array.isArray(taskData.tasks))throw Error('无法确定当前任务或设置，请重新加载。');
  const periods=group(trialPeriods,'user_id');
  const trialLabels=Object.fromEntries(labels.map(x=>[x.score_id,!!x.is_trial]));
  const members=roster.map(m=>({user_id:m.user_id,name:m.name?.trim()||(m.is_owner?'管理员':m.email.split('@')[0]),email:m.email,

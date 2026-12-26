@@ -43,7 +43,7 @@ P.mark=(ids,cb)=>{
  try{
   await P.rpc('tqa_set_rating_type_v21',{p_items:diff.map(r=>({id:r.id,rev:r.changeRev||0,kind:r.kind})),p_type:t,p_reason:why});
   for(const r of diff)r.kind=t;
-  close();await P.refreshData();if(cb)cb();else P.refresh();toast('已调整 '+diff.length+' 条评分。')
+  close();await P.refreshData(['changes']);if(cb)cb();else P.refresh();toast('已调整 '+diff.length+' 条评分。')
  }catch(err){toast(err.message||'操作未完成，请刷新后核对。')}finally{b.disabled=false}
  };
  return div;
